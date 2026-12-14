@@ -1,0 +1,13 @@
+# Render の設定（Blueprint）。Render の画面で「New → Blueprint」からこのリポジトリを選ぶと、この内容で公開される。
+# 公開デモなので AI は呼ばない。API キー（ANTHROPIC_API_KEY）はここにも Render の画面にも入れない。
+services:
+  - type: web
+    name: ai-rijicho-hosa
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/status
+    envVars:
+      - key: AI_MODE
+        value: demo
+      - key: PUBLIC_DEMO
+        value: "1"

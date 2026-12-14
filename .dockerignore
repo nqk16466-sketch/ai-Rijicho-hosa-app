@@ -1,0 +1,10 @@
+# イメージに入れないもの（秘密情報・実データ・作業用ファイル）
+.env
+data/
+.venv/
+**/__pycache__/
+frontend/node_modules/
+frontend/dist/
+.git/
+*.log
+*.md

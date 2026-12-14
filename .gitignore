@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Node
+node_modules/
+frontend/dist/
+
+# 秘密情報
+.env
+
+# 議事録・規約などの実データ（個人情報を含むためコミットしない）
+data/
+
+# ログ
+*.log
