@@ -124,7 +124,7 @@ function Archive() {
         others.length ? `議事録ではないため、種類を分けて登録：${others.join("、")}（「質問する」で確認できます）。` : "",
         skipped.length ? `取り込み済みのため ${skipped.length} 件を飛ばしました。` : "",
         failed.length ? `取り込めなかったファイル：${failed.join("、")}` : "",
-        notes.length ? `（自動で調整：${notes.join("、")}）` : "",
+        notes.length ? `（お知らせ：${notes.join("、")}）` : "",
       ].join(""));
       setList(await api.listMinutes());
     });
@@ -178,7 +178,7 @@ function Archive() {
         setMessage(`議事録ではなかったため、「${doc.title}」を「${OTHER_KINDS[doc.kind]}」に移しました（「質問する」で確認できます）。`);
       } else {
         setSelected(doc);
-        setMessage(`「${doc.title}」として読み取り直しました。`);
+        setMessage(`「${doc.title}」として読み取り直しました。${doc.note ? `（${doc.note}）` : ""}`);
       }
       setList(await api.listMinutes());
     });
@@ -195,8 +195,16 @@ function Archive() {
       setList(await api.listMinutes());
     });
   };
+  const registerFinance = (id) => {
+    if (!confirm("この総会の議事録を AI でもう一度読み、承認された予算・決算の部分を財政資料に登録します（前に登録したものは作り直します）。よろしいですか？（API の利用料がかかります）")) return;
+    run(async () => {
+      const { count } = await api.registerFinance(id);
+      setMessage(count ? `承認された予算・決算 ${count} 件を財政資料に登録しました（「質問する」の 5 で確認できます）。`
+                       : "この議事録には、承認された予算・決算の議案が見つかりませんでした。");
+    });
+  };
   const remove = (id) => {
-    if (!confirm("この議事録を削除しますか？（元に戻せません）")) return;
+    if (!confirm("この議事録を削除しますか？（元に戻せません。総会の議事録なら、そこから財政資料に登録した予算・決算も消えます）")) return;
     run(async () => {
       await api.deleteDocument(id);
       setSelected(null);
@@ -314,6 +322,12 @@ function Archive() {
             {selected.decisions.length > 0 && (<><h4>決定事項</h4><ul>{selected.decisions.map((a, i) => <li key={i}>{a}</li>)}</ul></>)}
             <h4>本文</h4>
             <pre className="fulltext">{selected.full_text}</pre>
+            {selected.meeting_name === "総会" && (
+              <div className="move-box">
+                <span>総会で承認された予算・決算を、財政資料にも登録できます：</span>
+                <button className="small secondary" onClick={() => registerFinance(selected.id)} disabled={busy}>予算・決算を財政資料に登録</button>
+              </div>
+            )}
             {selected.file_path && (
               <div className="move-box">
                 <span>議事録ではないときは種類を変える：</span>
@@ -474,7 +488,13 @@ function References({ kinds }) {
             <ul className="refs">
               {refs[kind].map((d) => (
                 <li key={d.id}>
-                  <a href={api.fileUrl(d.id)} target="_blank" rel="noreferrer">{d.title}</a>
+                  <span className="ref-title">
+                    {d.file_path ? <a href={api.fileUrl(d.id)} target="_blank" rel="noreferrer">{d.title}</a> : d.title}
+                    {d.details?.source_minutes_id && <span className="badge">総会議事録から</span>}
+                    {d.details?.approved_by?.length > 0 && (
+                      <span className="badge ok">総会で承認済み（{d.details.approved_by.map((a) => `${a.meeting_date} ${a.meeting_title}`).join("、")}）</span>
+                    )}
+                  </span>
                   <button className="small danger" onClick={() => remove(d)} disabled={busy} aria-label="削除">×</button>
                 </li>
               ))}

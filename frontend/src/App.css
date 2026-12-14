@@ -144,3 +144,8 @@ select { width: 100%; padding: 10px; font-size: 1rem; border: 1px solid #ccd3de;
 /* 議事録の画面：種類を変える（規約・見積書・財政資料へ移す） */
 .move-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 4px; font-size: 0.9em; color: #555; }
 .move-box select { width: auto; }
+
+/* 根拠にする資料：総会議事録から登録したもの・総会で承認済みの印 */
+.ref-title { flex: 1; min-width: 0; }
+.badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px; font-size: 0.78em; background: #eef2f7; color: #456; }
+.badge.ok { background: #e6f4ea; color: #1e6b34; }

@@ -222,14 +222,17 @@ def import_minutes(data: bytes, name: str) -> tuple[dict, bool, str]:
         kind = AI_TYPES.get(info.document_type)
         title = info.title.strip() or title
     if kind:
-        return _register_other(kind, data, name, title, digest, suffix, ai_data), True, _join(_moved_note(kind), note)
+        doc = _register_other(kind, data, name, title, digest, suffix, ai_data)
+        refresh_approvals()
+        return store.get_document(doc["id"]), True, _join(_moved_note(kind), note)
 
     path, media_type = _store_original(data, name, suffix, ai_data)
     doc_id = store.add_document(
         "minutes", info.title, meeting_name=info.meeting_name, meeting_date=info.meeting_date,
         agenda=info.agenda, decisions=info.decisions, summary=info.summary, full_text=info.full_text,
         file_name=name, file_path=path, media_type=media_type, file_hash=digest)
-    return store.get_document(doc_id), True, note
+    count = register_approved_finance(store.get_document(doc_id), info.approved_finance)
+    return store.get_document(doc_id), True, _join(note, _finance_note(count))
 
 
 def _original_of(doc: dict) -> tuple[bytes, str, str]:
@@ -249,6 +252,7 @@ def _original_of(doc: dict) -> tuple[bytes, str, str]:
 
 def _move(doc: dict, kind: str, title: str, data: bytes, suffix: str, name: str) -> dict:
     """議事録を、議事録以外の種類に移す。見積書は読み取って登録し直し、もとの議事録は消す。"""
+    store.delete_derived(doc["id"])
     if kind == "estimate":
         new_doc, _ = import_estimate(data, name)
         store.delete_document(doc["id"])
@@ -256,6 +260,7 @@ def _move(doc: dict, kind: str, title: str, data: bytes, suffix: str, name: str)
     # 文字のファイルなら取り出した文字（＝今の本文）を残す。PDF・画像の書き起こしは使わず、元のファイルを使う
     full_text = doc["full_text"] if suffix in TEXT_SUFFIXES else ""
     store.move_to_reference(doc["id"], kind, title=title, full_text=full_text)
+    refresh_approvals()
     return store.get_document(doc["id"])
 
 
@@ -276,7 +281,8 @@ def reread_minutes(doc_id: int) -> tuple[dict, str]:
     store.update_minutes_info(doc_id, title=info.title, meeting_name=info.meeting_name,
                               meeting_date=info.meeting_date, agenda=info.agenda, decisions=info.decisions,
                               summary=info.summary, full_text=info.full_text)
-    return store.get_document(doc_id), note
+    count = register_approved_finance(store.get_document(doc_id), info.approved_finance)
+    return store.get_document(doc_id), _join(note, _finance_note(count))
 
 
 def move_minutes(doc_id: int, kind: str) -> dict:
@@ -291,6 +297,88 @@ def move_minutes(doc_id: int, kind: str) -> dict:
         raise ImportFileError("議事録が見つかりません")
     data, suffix, name = _original_of(doc)
     return _move(doc, kind, Path(name).stem, data, suffix, name)
+
+
+# ---------------------------------------------------------------- 総会で承認された予算・決算
+
+def _period_of(text: str) -> tuple[int | None, int | None]:
+    """資料名から（第何期, 会計年度の始まりの年）を読む。例: 第20期決算書 → (20, None)、令和7年度予算書 → (None, 2025)。"""
+    term = re.search(r"第\s*(\d+)\s*期", text)
+    year = None
+    if m := re.search(r"(令和|平成)\s*(\d+|元)\s*年度", text):
+        n = 1 if m.group(2) == "元" else int(m.group(2))
+        year = (2018 if m.group(1) == "令和" else 1988) + n
+    elif m := re.search(r"(20\d\d)\s*年度", text):
+        year = int(m.group(1))
+    return (int(term.group(1)) if term else None), year
+
+
+def _same_period(a: dict, term: int | None, year: int | None) -> bool:
+    """承認の記録 a と、資料の（期, 年度）が同じ期を指しているか。期が両方にあれば期で、なければ年度で比べる。"""
+    if term is not None and a.get("term_number") is not None:
+        return term == a["term_number"]
+    return year is not None and a.get("fiscal_year") is not None and year == a["fiscal_year"]
+
+
+def refresh_approvals() -> None:
+    """取り込んだ決算書・予算書に、同じ期の「総会で承認済み」を書き添える（details の approved_by）。
+
+    総会の議事録や財政資料を追加・削除・読み直ししたあとに呼ぶ。AI は使わない。
+    """
+    docs = store.list_documents("finance")
+    approvals = [d["details"]["approval"] for d in docs if d["details"].get("source_minutes_id")]
+    for d in docs:
+        if d["details"].get("source_minutes_id"):
+            continue
+        name = f'{d["title"]} {d.get("file_name") or ""}'
+        kind = "決算" if "決算" in name else "予算" if "予算" in name else None
+        term, year = _period_of(name)
+        approved_by = [{"meeting_title": a["meeting_title"], "meeting_date": a["meeting_date"], "label": a["label"]}
+                       for a in approvals if kind == a["kind"] and _same_period(a, term, year)]
+        if d["details"].get("approved_by", []) != approved_by:
+            store.set_details(d["id"], {**d["details"], "approved_by": approved_by})
+
+
+def register_approved_finance(minutes: dict, items: list) -> int:
+    """総会の議事録のうち、承認された予算・決算の部分を財政資料としても登録する。戻り値は登録した件数。
+
+    議事録はそのまま残す。同じ議事録から前に登録したものは作り直す。
+    """
+    store.delete_derived(minutes["id"])
+    count = 0
+    if minutes["meeting_name"] == "総会":
+        for item in items:
+            if item.result != "承認":
+                continue
+            period = (f"第{item.term_number}期 " if item.term_number
+                      else f"{item.fiscal_year}年度 " if item.fiscal_year else "")
+            held = minutes["meeting_date"] or "日付不明"
+            title = f'{period}{item.kind}（{held} {minutes["title"]}で承認）'
+            text = f'{title}\n出典：{minutes["title"]}（{held}）の議事録「{item.label}」\n\n{item.text}'
+            store.add_document("finance", title, meeting_date=minutes["meeting_date"], summary=item.label, full_text=text,
+                               details={"source_minutes_id": minutes["id"], "approval": {
+                                   "kind": item.kind, "term_number": item.term_number, "fiscal_year": item.fiscal_year,
+                                   "label": item.label, "meeting_title": minutes["title"], "meeting_date": held}})
+            count += 1
+    refresh_approvals()
+    return count
+
+
+def _finance_note(count: int) -> str:
+    return f"総会で承認された予算・決算 {count} 件を、財政資料にも登録しました" if count else ""
+
+
+def register_finance_from_minutes(doc_id: int) -> int:
+    """取り込み済みの総会の議事録から、承認された予算・決算を財政資料に登録する（AI で議事録を読み直す）。"""
+    doc = store.get_document(doc_id)
+    if not doc or doc["kind"] != "minutes":
+        raise ImportFileError("議事録が見つかりません")
+    if doc["meeting_name"] != "総会":
+        raise ImportFileError("予算・決算を登録できるのは、総会の議事録だけです")
+    data, media_type = ai_input_of(doc)  # 書き起こし済みなら、その文字を渡す（画像・PDF より安い）
+    name = doc.get("file_name") or f'{doc["title"]}.txt'
+    info = ai.extract_minutes(data, media_type, name, store.meeting_categories())
+    return register_approved_finance(doc, info.approved_finance)
 
 
 # ---------------------------------------------------------------- 複数の写真を1つの議事録にまとめる
@@ -357,13 +445,15 @@ def import_minutes_pages(pages: list[tuple[bytes, str]]) -> tuple[dict, bool, st
     if kind := AI_TYPES.get(info.document_type):
         doc = _register_other(kind, combined, name, info.title.strip() or Path(name).stem, digest, ".pdf", b"")
         note = f"写真 {len(pages)} 枚を1つの PDF にまとめ、{_moved_note(kind)}"
-        return doc, True, _join(note, shrink_note)
+        refresh_approvals()
+        return store.get_document(doc["id"]), True, _join(note, shrink_note)
     doc_id = store.add_document(
         "minutes", info.title, meeting_name=info.meeting_name, meeting_date=info.meeting_date,
         agenda=info.agenda, decisions=info.decisions, summary=info.summary, full_text=info.full_text,
         file_name=name, file_path=store.save_file(combined, name), media_type="application/pdf", file_hash=digest)
     note = f"写真 {len(pages)} 枚を1つの議事録（{len(pages)} ページの PDF）にまとめました"
-    return store.get_document(doc_id), True, note + (f"。{shrink_note}" if shrink_note else "")
+    count = register_approved_finance(store.get_document(doc_id), info.approved_finance)
+    return store.get_document(doc_id), True, _join(note, shrink_note, _finance_note(count))
 
 
 # ---------------------------------------------------------------- 質問の根拠にする資料（規約・標準管理規約・財政資料）
@@ -393,6 +483,8 @@ def add_reference(data: bytes, name: str, kind: str, title: str = "") -> tuple[d
     path, media_type = _store_original(data, name, suffix, ai_data)
     doc_id = store.add_document(kind, title.strip() or Path(name).stem, full_text=full_text, file_name=name,
                                 file_path=path, media_type=media_type, file_hash=digest)
+    if kind == "finance":
+        refresh_approvals()  # 同じ期の総会の承認を書き添える
     return store.get_document(doc_id), True
 
 

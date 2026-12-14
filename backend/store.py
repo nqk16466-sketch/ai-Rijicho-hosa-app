@@ -264,14 +264,30 @@ def search_minutes(keyword: str = "", meeting_name: str = "", date_from: str = "
 
 
 def delete_document(doc_id: int) -> bool:
+    """文書を削除する。総会の議事録なら、そこから登録した予算・決算（財政資料）も消す。"""
     doc = get_document(doc_id)
     if doc is None:
         return False
+    delete_derived(doc_id)
     with connect() as conn:
         conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
     if doc["file_path"]:
         (FILES_DIR / doc["file_path"]).unlink(missing_ok=True)
     return True
+
+
+def delete_derived(minutes_id: int) -> int:
+    """総会の議事録から登録した予算・決算（財政資料）を消す。戻り値は消した件数。元のファイルは持たない。"""
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM documents WHERE kind = 'finance' AND json_extract(details, '$.source_minutes_id') = ?",
+                           (minutes_id,))
+        return cur.rowcount
+
+
+def set_details(doc_id: int, details: dict) -> None:
+    """種類ごとの項目（details）を書き換える。"""
+    with connect() as conn:
+        conn.execute("UPDATE documents SET details = ? WHERE id = ?", (json.dumps(details, ensure_ascii=False), doc_id))
 
 
 def meeting_names(exclude_id: int | None = None, kind: str = "minutes") -> list[str]:

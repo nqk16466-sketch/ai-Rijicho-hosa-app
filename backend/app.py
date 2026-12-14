@@ -146,10 +146,22 @@ def move_minutes(doc_id: int, req: MoveRequest):
     return moved
 
 
+@app.post("/api/minutes/{doc_id}/finance")
+def register_finance(doc_id: int):
+    """取り込み済みの総会の議事録から、承認された予算・決算を財政資料に登録する（AI で読み直す）。"""
+    doc = store.get_document(doc_id)
+    if doc is None or doc["kind"] != "minutes":
+        raise HTTPException(404, "見つかりません")
+    count = call_ai(importer.register_finance_from_minutes, doc_id)
+    logger.info("総会の議事録から予算・決算を財政資料に登録しました: %d（%d 件）", doc_id, count)
+    return {"count": count}
+
+
 @app.delete("/api/documents/{doc_id}")
 def delete_document(doc_id: int):
     if not store.delete_document(doc_id):
         raise HTTPException(404, "見つかりません")
+    importer.refresh_approvals()  # 総会の議事録や決算書を消したら「承認済み」の書き添えも直す
     return {"ok": True}
 
 
@@ -242,7 +254,7 @@ def _sources(mode: str, question: str) -> tuple[list[dict], dict]:
     for kind in kinds:
         for d in sorted(store.list_documents(kind), key=lambda d: d["id"]):
             data, media_type = importer.ai_input_of(store.get_document(d["id"]))
-            docs.append({"title": f'{importer.REFERENCE_KINDS[kind]}：{d["title"]}', "data": data,
+            docs.append({"title": f'{importer.REFERENCE_KINDS[kind]}：{d["title"]}{_approval_mark(d)}', "data": data,
                          "media_type": media_type, "stable": True})
     if mode == "finance":
         # 見積書は読み取った金額・内訳を文字で渡す（元のファイルまで送ると重くなるため）
@@ -262,6 +274,15 @@ def _sources(mode: str, question: str) -> tuple[list[dict], dict]:
     info = {"total": picked["total"], "full": [f'{m["meeting_date"] or "日付不明"} {m["title"]}' for m in picked["full"]],
             "decisions": len(picked["decisions"]), "terms": picked["terms"]}
     return docs, info
+
+
+def _approval_mark(doc: dict) -> str:
+    """資料名に付ける「総会で承認済み」の印（AI が確定の数字か案かを区別できるように）。"""
+    if doc["details"].get("source_minutes_id"):
+        return "【総会で承認済み・総会議事録から抜き出し】"
+    if approved := doc["details"].get("approved_by"):
+        return "【総会で承認済み：" + "、".join(f'{a["meeting_date"]} {a["meeting_title"]}' for a in approved) + "】"
+    return ""
 
 
 def _check_size(docs: list[dict]) -> None:

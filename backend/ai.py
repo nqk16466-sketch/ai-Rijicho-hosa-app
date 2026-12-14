@@ -110,6 +110,17 @@ def file_block(data: bytes, media_type: str, title: str | None = None, citations
 
 # ---------------------------------------------------------------- 課題2：紙の議事録を読み取って索引を付ける
 
+class ApprovedFinance(BaseModel):
+    """総会で審議した予算・決算の議案（財政資料として別にも登録するため）。"""
+    kind: Literal["予算", "決算"]
+    term_number: int | None = Field(description="第何期の予算・決算か（第20期なら 20）。書かれていなければ null")
+    fiscal_year: int | None = Field(
+        description="対象の会計年度の始まりの年（西暦）。令和7年度なら 2025。期しか書かれておらず分からなければ null")
+    label: str = Field(description="議案の名前（例: 第1号議案 第20期決算報告承認の件）")
+    result: Literal["承認", "否決", "継続審議", "その他"] = Field(description="採決の結果")
+    text: str = Field(description="議事録のうち、この議案の部分（説明・金額・質疑・採決の結果）を省略せずに書き写したもの")
+
+
 class MinutesIndex(BaseModel):
     """索引用の情報（本文の文字起こしを含まない）。"""
     document_type: Literal["議事録", "規約", "標準管理規約", "見積書", "財政資料"] = Field(
@@ -123,6 +134,8 @@ class MinutesIndex(BaseModel):
     agenda: list[str] = Field(description="議案・議題の一覧")
     decisions: list[str] = Field(description="決議・決定事項の一覧")
     summary: str = Field(description="3〜5文の要約")
+    approved_finance: list[ApprovedFinance] = Field(
+        description="総会で審議した予算・決算の議案。総会以外の会議や、予算・決算の議案がなければ空")
 
 
 class MinutesInfo(MinutesIndex):
@@ -145,6 +158,8 @@ MINUTES_SYSTEM = """あなたはマンション管理組合の書類整理を手
   - 総会：定期総会・通常総会・臨時総会を含みます。定期か臨時かは title に残します。
   - 組合が登録した会議（あれば）：その名前の会議です。
   - どれにも当たらない会議（委員会など）は「その他」にし、無理に当てはめません。
+- 総会の議事録では、予算・決算の議案（決算報告・予算案の承認など）を approved_finance に入れます。
+  議案ごとに、議事録のその部分を省略せずに text に書き写します（金額の表があれば表の数字も）。総会以外では空にします。
 - 開催日が和暦なら西暦に直します。読み取れない項目は推測で埋めず、空にします。"""
 
 
@@ -184,15 +199,26 @@ def extract_minutes(data: bytes, media_type: str, filename: str, categories: tup
 
 
 def _demo_minutes(filename: str, meeting_name: str) -> MinutesInfo:
+    # ファイル名に「総会」があれば、総会の見本（予算・決算の承認つき）にする
+    general = "総会" in Path(filename).stem
+    finance = [
+        ApprovedFinance(kind="決算", term_number=20, fiscal_year=2025, label="第1号議案 第20期決算報告承認の件", result="承認",
+                        text="【デモモードの見本データです】第20期（2025年6月〜2026年5月）の収支決算を報告し、賛成多数で承認された。"
+                             "管理費会計 収入 12,000,000円・支出 11,400,000円、修繕積立金会計 残高 85,000,000円。"),
+        ApprovedFinance(kind="予算", term_number=21, fiscal_year=2026, label="第2号議案 第21期予算案承認の件", result="承認",
+                        text="【デモモードの見本データです】第21期の予算案を説明し、賛成多数で承認された。"
+                             "管理費会計 支出予算 11,800,000円、修繕積立金会計 支出予算 3,000,000円。"),
+    ] if general else []
     return MinutesInfo(
         document_type="議事録",
-        meeting_name=meeting_name,
+        meeting_name="総会" if general else meeting_name,
         meeting_date=date.today().isoformat(),
         title=f"【デモ】{Path(filename).stem}",
         agenda=["大規模修繕工事の業者選定について", "駐輪場の使用ルールの見直し"],
         decisions=["修繕委員会で3社の見積もりを比較し、次回理事会に報告する"],
         summary="【デモモードの見本データです】API キーを設定すると、アップロードした議事録を AI が読み取って、ここに要約が入ります。",
         full_text="【デモモードの見本データです】ここに議事録の本文の文字起こしが入ります。",
+        approved_finance=finance,
     )
 
 
@@ -232,7 +258,8 @@ QA_SYSTEMS = {
 - 数字は資料から正確に引用し、どの資料の何年度の数字かを示します。計算した数字は計算式も書きます。
 - 修繕積立金・管理費の残高、収支、長期修繕計画との差（不足・余裕）など、判断に必要な財政面の見通しを示します。
 - 支出や値上げが必要になりそうな場合は、規約上の手続き（理事会決議か総会決議か）にも触れます。
-- 財政資料が古い・不足している場合は、どの資料のいつ時点の数字かを明記し、最新の資料での確認を勧めます。""",
+- 財政資料が古い・不足している場合は、どの資料のいつ時点の数字かを明記し、最新の資料での確認を勧めます。
+- 資料名に【総会で承認済み】とあるものは、総会で承認された確定の予算・決算です。その印がない予算・決算は、案や未承認の可能性があるので、そう断ってから使います。""",
 }
 
 
