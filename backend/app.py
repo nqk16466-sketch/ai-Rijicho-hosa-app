@@ -104,7 +104,8 @@ async def import_minutes(file: UploadFile = File(...)):
     data = await file.read()
     doc, created, note = call_ai(importer.import_minutes, data, file.filename or "")
     if created:
-        logger.info("議事録を取り込みました: %s（%s）%s", doc["title"], doc["meeting_date"], note)
+        logger.info("%sを取り込みました: %s（%s）%s", "規約" if doc["kind"] == "bylaws" else "議事録",
+                    doc["title"], doc["meeting_date"], note)
     return {**doc, "duplicate": not created, "note": note}
 
 
@@ -127,6 +128,17 @@ def reread_minutes(doc_id: int):
     doc, note = call_ai(importer.reread_minutes, doc_id)
     logger.info("議事録を読み取り直しました: %d %s", doc_id, doc["title"])
     return {**doc, "note": note}
+
+
+@app.post("/api/minutes/{doc_id}/to-bylaws")
+def move_minutes_to_bylaws(doc_id: int):
+    """議事録として取り込まれた規約を、管理規約・細則に移す。"""
+    try:
+        doc = importer.move_minutes_to_bylaws(doc_id)
+    except importer.ImportFileError as e:
+        raise HTTPException(404 if "見つかりません" in str(e) else 400, str(e))
+    logger.info("議事録を規約に移しました: %d %s", doc_id, doc["title"])
+    return doc
 
 
 @app.delete("/api/documents/{doc_id}")

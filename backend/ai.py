@@ -112,6 +112,8 @@ def file_block(data: bytes, media_type: str, title: str | None = None, citations
 
 class MinutesIndex(BaseModel):
     """索引用の情報（本文の文字起こしを含まない）。"""
+    document_type: Literal["議事録", "規約"] = Field(
+        description="文書の種類。会議の記録なら「議事録」。管理規約・使用細則・規程・協定など、組合の決まりそのものを定めた文書なら「規約」")
     meeting_name: str = Field(
         description="会議の分類。理事会（定例・臨時を含む）／総会（定期総会・通常総会・臨時総会を含む）／組合が登録した会議／どれにも当たらなければその他")
     meeting_date: str = Field(description="開催日（YYYY-MM-DD）。読み取れなければ空文字")
@@ -128,6 +130,10 @@ class MinutesInfo(MinutesIndex):
 MINUTES_SYSTEM = """あなたはマンション管理組合の書類整理を手伝う担当者です。
 渡された議事録（スキャン画像・PDF、または Word・Excel から取り出したテキスト）を読み、索引用の情報を作ります。
 画像・PDF のときは本文の文字起こしも作ります。
+- まず document_type を決めます。管理規約・使用細則・規程・協定など、組合の決まりそのもの（条文が並ぶ文書）は「規約」です。
+  規約の改正を話し合った会議の記録は「議事録」です。
+  「規約」のときは、title に規約の名前（例: 〇〇マンション管理規約）だけを書き、ほかの項目は空（meeting_name は「その他」）、
+  full_text も空にします（元のファイルをそのまま保管して使うため、書き写しは不要です）。
 - meeting_name は、指示に書かれた「会議の分類」のどれかに分けます。
   - 理事会：定例理事会・臨時理事会を含みます。
   - 総会：定期総会・通常総会・臨時総会を含みます。定期か臨時かは title に残します。
@@ -173,6 +179,7 @@ def extract_minutes(data: bytes, media_type: str, filename: str, categories: tup
 
 def _demo_minutes(filename: str, meeting_name: str) -> MinutesInfo:
     return MinutesInfo(
+        document_type="議事録",
         meeting_name=meeting_name,
         meeting_date=date.today().isoformat(),
         title=f"【デモ】{Path(filename).stem}",

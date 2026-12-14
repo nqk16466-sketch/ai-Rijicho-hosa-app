@@ -101,6 +101,7 @@ function Archive() {
     setMessage("");
     run(async () => {
       let added = 0;
+      const bylaws = [];
       const skipped = [];
       const failed = [];
       const notes = [];
@@ -109,14 +110,16 @@ function Archive() {
         try {
           const res = await api.importMinutes(file);
           if (res.duplicate) skipped.push(file.name);
+          else if (res.kind === "bylaws") bylaws.push(file.name); // 規約は議事録ではなく「管理規約・細則」に登録される
           else added += 1;
-          if (res.note) notes.push(`${file.name}：${res.note}`);
+          if (res.note && res.kind !== "bylaws") notes.push(`${file.name}：${res.note}`);
         } catch (e) {
           failed.push(`${file.name}（${e.message}）`); // 1件失敗しても、残りは続ける
         }
       }
       setMessage([
-        `${added} 件を取り込みました。`,
+        `${added} 件の議事録を取り込みました。`,
+        bylaws.length ? `規約のため「管理規約・細則」として登録：${bylaws.join("、")}（「質問する」の 4 で確認できます）。` : "",
         skipped.length ? `取り込み済みのため ${skipped.length} 件を飛ばしました。` : "",
         failed.length ? `取り込めなかったファイル：${failed.join("、")}` : "",
         notes.length ? `（自動で調整：${notes.join("、")}）` : "",
@@ -168,8 +171,23 @@ function Archive() {
     if (!confirm("元のファイルを AI にもう一度読ませて、会議名・開催日・要約などを書き換えます。よろしいですか？（API の利用料がかかります）")) return;
     run(async () => {
       const doc = await api.rereadMinutes(id);
-      setSelected(doc);
-      setMessage(`「${doc.title}」として読み取り直しました。`);
+      if (doc.kind === "bylaws") {
+        setSelected(null);
+        setMessage(`規約だったため、「${doc.title}」を「管理規約・細則」に移しました（「質問する」の 4 で確認できます）。`);
+      } else {
+        setSelected(doc);
+        setMessage(`「${doc.title}」として読み取り直しました。`);
+      }
+      setList(await api.listMinutes());
+    });
+  };
+  const toBylaws = (id) => {
+    if (!confirm("この文書は議事録ではなく規約として扱います。「管理規約・細則」に移してよろしいですか？（会議名・要約などは消えます。元のファイルは残ります）")) return;
+    run(async () => {
+      const doc = await api.moveToBylaws(id);
+      setSelected(null);
+      setEditing(null);
+      setMessage(`「${doc.title}」を「管理規約・細則」に移しました（「質問する」の 4 で確認できます）。`);
       setList(await api.listMinutes());
     });
   };
@@ -296,6 +314,7 @@ function Archive() {
             <div className="actions">
               {selected.file_path && <a className="button secondary" href={api.fileUrl(selected.id)} target="_blank" rel="noreferrer">元のファイルを開く</a>}
               {selected.file_path && <button className="secondary" onClick={() => reread(selected.id)} disabled={busy}>{busy ? "読み取り中…" : "読み取り直し"}</button>}
+              {selected.file_path && <button className="secondary" onClick={() => toBylaws(selected.id)} disabled={busy}>規約に移す</button>}
               <button className="danger" onClick={() => remove(selected.id)} disabled={busy}>削除</button>
               <button onClick={() => { setSelected(null); setEditing(null); }}>閉じる</button>
             </div>
