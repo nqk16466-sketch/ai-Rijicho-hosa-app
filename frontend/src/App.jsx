@@ -678,7 +678,8 @@ function Estimates() {
 function MeetMemo({ onDone }) {
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({ meeting_name: "理事会", meeting_date: today, members: "", transcript: "" });
-  const names = useMeetingNames().filter((n) => n !== "その他");
+  // 登録していない会議（委員会など）の議事録案も作れるよう、「その他」はいつも選べるようにする
+  const names = [...useMeetingNames().filter((n) => n !== "その他"), "その他"];
   const [result, setResult] = useState(null);
   const [drafts, setDrafts] = useState([]);
   const [selected, setSelected] = useState(null);

@@ -373,7 +373,7 @@ class MeetMemoRequest(BaseModel):
 def meetmemo(req: MeetMemoRequest):
     if not req.transcript.strip():
         raise HTTPException(400, "文字起こしのテキストを入力してください")
-    _check_meeting_name(req.meeting_name)
+    _check_meeting_name(req.meeting_name, allow_other=True)  # 登録していない会議は「その他」で作れる
     result = call_ai(ai.create_minutes_from_transcript, req.transcript, req.meeting_name, req.meeting_date,
                      [m.name for m in req.members])
     doc_id = store.add_document(
