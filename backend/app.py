@@ -4,8 +4,11 @@
 frontend/dist（npm run build で作る画面）があれば、画面もこのサーバーから配信する（公開用）。
 """
 
+import base64
+import binascii
 import logging
 import os
+import secrets
 import smtplib
 from datetime import date, timedelta
 from pathlib import Path
@@ -13,9 +16,9 @@ from urllib.parse import quote
 
 import anthropic
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -37,6 +40,41 @@ app.add_middleware(
     allow_headers=["*"],
 )
 store.init()
+
+
+# ---------------------------------------------------------------- 合言葉（公開版）
+
+# 公開版では、ID と合言葉（APP_USER / APP_PASSWORD）を知っている人だけが開けるようにする（HTTP ベーシック認証）。
+# 合言葉は Render の画面（Environment）だけに設定し、コードや GitHub には書かない。
+# 公開版（PUBLIC_DEMO=1）で合言葉が未設定なら、だれも開けないようにする（設定し忘れて誰でも開ける状態にしないため）。
+# 自分のパソコン（127.0.0.1）で使うときは、合言葉を設定しなければ今までどおり開ける。
+OPEN_PATHS = {"/api/status"}  # Render の死活確認（合言葉を送れない）。モードとモデル名しか返さない
+
+
+def _authorized(header: str, user: str, password: str) -> bool:
+    if not header.startswith("Basic "):
+        return False
+    try:
+        given_user, _, given_password = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+    except (binascii.Error, UnicodeDecodeError):
+        return False
+    # 比べる時間で中身を推測されないよう、compare_digest で比べる
+    return (secrets.compare_digest(given_user.encode(), user.encode())
+            & secrets.compare_digest(given_password.encode(), password.encode()))
+
+
+@app.middleware("http")
+async def require_password(request: Request, call_next):
+    password = os.getenv("APP_PASSWORD", "")
+    if request.url.path in OPEN_PATHS or (not password and os.getenv("PUBLIC_DEMO") != "1"):
+        return await call_next(request)
+    if not password:
+        return PlainTextResponse("合言葉（APP_PASSWORD）が設定されていないため、開けません。Render の Environment で設定してください。",
+                                 status_code=503)
+    if not _authorized(request.headers.get("authorization", ""), os.getenv("APP_USER", "demo"), password):
+        return PlainTextResponse("ID と合言葉を入れてください。", status_code=401,
+                                 headers={"WWW-Authenticate": 'Basic realm="ai-rijicho-hosa", charset="UTF-8"'})
+    return await call_next(request)
 
 
 # ---------------------------------------------------------------- 共通

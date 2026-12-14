@@ -1,5 +1,6 @@
 # Render の設定（Blueprint）。Render の画面で「New → Blueprint」からこのリポジトリを選ぶと、この内容で公開される。
 # 公開デモなので AI は呼ばない。API キー（ANTHROPIC_API_KEY）はここにも Render の画面にも入れない。
+# 開くには ID と合言葉が要る（合言葉 APP_PASSWORD は Render の画面だけで設定する）。
 services:
   - type: web
     name: ai-rijicho-hosa
@@ -11,3 +12,9 @@ services:
         value: demo
       - key: PUBLIC_DEMO
         value: "1"
+      # 開くときの ID（秘密ではない）
+      - key: APP_USER
+        value: rijicho
+      # 合言葉。ここには書かず、Render の画面（Environment）で入れる（sync: false）
+      - key: APP_PASSWORD
+        sync: false
