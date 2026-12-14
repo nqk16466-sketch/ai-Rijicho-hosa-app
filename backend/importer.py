@@ -140,15 +140,39 @@ def check(name: str, data: bytes) -> str:
     return suffix
 
 
-# ファイル名にこれがあり、会議の言葉が無ければ規約とみなす（「規約改正の理事会議事録」は議事録のまま）
-BYLAWS_WORDS = ("規約", "細則", "規程", "規則", "協定")
+# ---------------------------------------------------------------- 議事録以外の文書の振り分け
+
+# 議事録の欄から取り込まれた規約・見積書・財政資料は、それぞれの種類で登録する。
+# まずファイル名で見分け（AI を呼ばない）、分からなければ AI が中身で見分ける。
+# 会議の言葉がファイル名にあれば議事録のまま（例: 規約改正の理事会議事録、予算案を審議した理事会）
 MEETING_WORDS = ("議事録", "理事会", "総会", "会議")
-BYLAWS_NOTE = "規約のため、議事録ではなく「管理規約・細則」として登録しました（「質問する」で使います）"
+NAME_RULES = [  # 上から順に調べる（「標準管理規約」を「規約」より先に）
+    ("standard", ("標準管理規約", "標準規約")),
+    ("estimate", ("見積",)),
+    ("finance", ("決算", "予算", "収支", "長期修繕計画", "会計報告", "財務")),
+    ("bylaws", ("規約", "細則", "規程", "規則", "協定")),
+]
+AI_TYPES = {"規約": "bylaws", "標準管理規約": "standard", "見積書": "estimate", "財政資料": "finance"}
+OTHER_KINDS = ("bylaws", "standard", "finance", "estimate")
 
 
-def looks_like_bylaws(name: str) -> bool:
+def kind_by_name(name: str) -> str | None:
+    """ファイル名から、議事録以外の種類（bylaws など）を見分ける。分からなければ None。"""
     stem = Path(name).stem
-    return any(w in stem for w in BYLAWS_WORDS) and not any(w in stem for w in MEETING_WORDS)
+    if any(w in stem for w in MEETING_WORDS):
+        return None
+    for kind, words in NAME_RULES:
+        if any(w in stem for w in words):
+            return kind
+    return None
+
+
+def kind_label(kind: str) -> str:
+    return {**REFERENCE_KINDS, "estimate": "修繕見積書"}[kind]
+
+
+def _moved_note(kind: str) -> str:
+    return f"議事録ではないため「{kind_label(kind)}」として登録しました（「質問する」で確認できます）"
 
 
 def _text_of(suffix: str, ai_data: bytes) -> str:
@@ -160,89 +184,113 @@ def _join(*notes: str) -> str:
     return "。".join(n for n in notes if n)
 
 
-def import_minutes(data: bytes, name: str) -> tuple[dict, bool, str]:
-    """議事録を1件取り込む。戻り値は（議事録, 新しく取り込んだか, 小さくしたなどの説明）。
+def _find_any(digest: str) -> dict | None:
+    """議事録・規約・見積書などのどれかとして、同じファイルを取り込み済みか。"""
+    for kind in ("minutes", *OTHER_KINDS):
+        if doc := store.find_by_hash(digest, kind):
+            return doc
+    return None
 
-    同じ内容のファイルが取り込み済みなら、AI を呼ばずに既存の議事録を返す。
-    規約（ファイル名か AI の判定で分かったもの）は、管理規約・細則（kind が bylaws）として登録して返す。
+
+def _register_other(kind: str, data: bytes, name: str, title: str, digest: str, suffix: str, ai_data: bytes) -> dict:
+    """議事録ではないと分かった文書を、その種類で登録する。見積書は金額・内訳を AI で読み取る。"""
+    if kind == "estimate":
+        doc, _ = import_estimate(data, name)
+        return doc
+    path, media_type = _store_original(data, name, suffix, ai_data)
+    doc_id = store.add_document(kind, title, full_text=_text_of(suffix, ai_data), file_name=name,
+                                file_path=path, media_type=media_type, file_hash=digest)
+    return store.get_document(doc_id)
+
+
+def import_minutes(data: bytes, name: str) -> tuple[dict, bool, str]:
+    """議事録を1件取り込む。戻り値は（文書, 新しく取り込んだか, 小さくしたなどの説明）。
+
+    同じ内容のファイルが取り込み済みなら、AI を呼ばずに既存の文書を返す。
+    規約・見積書・財政資料と分かったものは、その種類（kind）で登録して返す。
     """
     suffix = check(name, data)
     digest = file_hash(data)
-    existing = store.find_by_hash(digest) or store.find_by_hash(digest, "bylaws")
+    existing = _find_any(digest)
     if existing:
         return existing, False, ""
 
     ai_data, ai_media_type, note = to_ai_input(data, suffix)
-
-    # HEIC はブラウザで表示できないので、保管するのも変換後の JPEG にする（重複の判定は元ファイルで行う）
-    stored, stored_name, stored_type = data, name, MEDIA_TYPES[suffix]
-    if suffix in (".heic", ".heif"):
-        stored, stored_name, stored_type = ai_data, f"{Path(name).stem}.jpg", "image/jpeg"
-
-    # 規約は議事録ではなく「管理規約・細則」として登録する。ファイル名で分かれば AI を呼ばない
-    if looks_like_bylaws(name):
-        bylaws_title = Path(name).stem
-    else:
+    kind, title = kind_by_name(name), Path(name).stem
+    if kind is None:
         info = ai.extract_minutes(ai_data, ai_media_type, name, store.meeting_categories())
-        bylaws_title = (info.title.strip() or Path(name).stem) if info.document_type == "規約" else None
-    if bylaws_title is not None:
-        doc_id = store.add_document(
-            "bylaws", bylaws_title, full_text=_text_of(suffix, ai_data), file_name=name,
-            file_path=store.save_file(stored, stored_name), media_type=stored_type, file_hash=digest)
-        return store.get_document(doc_id), True, _join(BYLAWS_NOTE, note)
+        kind = AI_TYPES.get(info.document_type)
+        title = info.title.strip() or title
+    if kind:
+        return _register_other(kind, data, name, title, digest, suffix, ai_data), True, _join(_moved_note(kind), note)
 
+    path, media_type = _store_original(data, name, suffix, ai_data)
     doc_id = store.add_document(
         "minutes", info.title, meeting_name=info.meeting_name, meeting_date=info.meeting_date,
         agenda=info.agenda, decisions=info.decisions, summary=info.summary, full_text=info.full_text,
-        file_name=name, file_path=store.save_file(stored, stored_name), media_type=stored_type, file_hash=digest)
+        file_name=name, file_path=path, media_type=media_type, file_hash=digest)
     return store.get_document(doc_id), True, note
 
 
-def reread_minutes(doc_id: int) -> tuple[dict, str]:
-    """保管している元のファイルを AI にもう一度読ませ、議事録の内容を書き換える。戻り値は（議事録, 説明）。
-
-    デモモードで取り込んだものを API キー設定後に読み直すときや、読み取り結果がおかしいときに使う。
-    """
-    doc = store.get_document(doc_id)
-    if not doc or doc["kind"] != "minutes":
-        raise ImportFileError("議事録が見つかりません")
+def _original_of(doc: dict) -> tuple[bytes, str, str]:
+    """保管している元のファイル（中身, 拡張子, ファイル名）。HEIC は JPEG で保管しているので名前も合わせる。"""
     if not doc["file_path"]:
-        raise ImportFileError("元のファイルがないため読み取り直せません（録音から作った議事録など）")
+        raise ImportFileError("元のファイルがない議事録（録音から作ったものなど）は、読み取り直しや種類の変更ができません")
     suffix = Path(doc["file_path"]).suffix.lower()
     if suffix not in MEDIA_TYPES:
-        raise ImportFileError(f"保管しているファイルの形式（{suffix}）は読み取り直せません")
+        raise ImportFileError(f"保管しているファイルの形式（{suffix}）には対応していません")
     try:
         data = store.read_file(doc["file_path"])
     except OSError:
         raise ImportFileError("保管している元のファイルが見つかりません")
+    stem = Path(doc["file_name"]).stem if doc.get("file_name") else doc["title"]
+    return data, suffix, stem + suffix
+
+
+def _move(doc: dict, kind: str, title: str, data: bytes, suffix: str, name: str) -> dict:
+    """議事録を、議事録以外の種類に移す。見積書は読み取って登録し直し、もとの議事録は消す。"""
+    if kind == "estimate":
+        new_doc, _ = import_estimate(data, name)
+        store.delete_document(doc["id"])
+        return new_doc
+    # 文字のファイルなら取り出した文字（＝今の本文）を残す。PDF・画像の書き起こしは使わず、元のファイルを使う
+    full_text = doc["full_text"] if suffix in TEXT_SUFFIXES else ""
+    store.move_to_reference(doc["id"], kind, title=title, full_text=full_text)
+    return store.get_document(doc["id"])
+
+
+def reread_minutes(doc_id: int) -> tuple[dict, str]:
+    """保管している元のファイルを AI にもう一度読ませ、議事録の内容を書き換える。戻り値は（文書, 説明）。
+
+    デモモードで取り込んだものを API キー設定後に読み直すときや、読み取り結果がおかしいときに使う。
+    議事録ではなかった（規約・見積書など）と分かれば、その種類に移す。
+    """
+    doc = store.get_document(doc_id)
+    if not doc or doc["kind"] != "minutes":
+        raise ImportFileError("議事録が見つかりません")
+    data, suffix, name = _original_of(doc)
     ai_data, ai_media_type, note = to_ai_input(data, suffix)
-    info = ai.extract_minutes(ai_data, ai_media_type, doc["file_name"] or f"議事録{suffix}", store.meeting_categories(),
-                              task="reread")
-    if info.document_type == "規約":
-        store.move_to_bylaws(doc_id, title=info.title.strip() or _stem_of(doc), full_text=_text_of(suffix, ai_data))
-        return store.get_document(doc_id), _join(BYLAWS_NOTE, note)
+    info = ai.extract_minutes(ai_data, ai_media_type, name, store.meeting_categories(), task="reread")
+    if kind := AI_TYPES.get(info.document_type):
+        return _move(doc, kind, info.title.strip() or Path(name).stem, data, suffix, name), _join(_moved_note(kind), note)
     store.update_minutes_info(doc_id, title=info.title, meeting_name=info.meeting_name,
                               meeting_date=info.meeting_date, agenda=info.agenda, decisions=info.decisions,
                               summary=info.summary, full_text=info.full_text)
     return store.get_document(doc_id), note
 
 
-def _stem_of(doc: dict) -> str:
-    return Path(doc["file_name"]).stem if doc.get("file_name") else doc["title"]
+def move_minutes(doc_id: int, kind: str) -> dict:
+    """議事録として取り込まれた規約・見積書・財政資料を、手でその種類に移す。
 
-
-def move_minutes_to_bylaws(doc_id: int) -> dict:
-    """議事録として取り込まれた規約を、手で「管理規約・細則」に移す（AI は使わない）。"""
+    規約・財政資料は AI を使わない。見積書は金額・内訳を AI で読み取る。
+    """
+    if kind not in OTHER_KINDS:
+        raise ImportFileError("移す先の種類が正しくありません")
     doc = store.get_document(doc_id)
     if not doc or doc["kind"] != "minutes":
         raise ImportFileError("議事録が見つかりません")
-    if not doc["file_path"]:
-        raise ImportFileError("元のファイルがない議事録（録音から作ったものなど）は、規約に移せません")
-    suffix = Path(doc["file_path"]).suffix.lower()
-    # 文字のファイルなら取り出した文字（＝今の本文）を残す。PDF・画像の書き起こしは使わず、元のファイルを使う
-    full_text = doc["full_text"] if suffix in TEXT_SUFFIXES else ""
-    store.move_to_bylaws(doc_id, title=_stem_of(doc), full_text=full_text)
-    return store.get_document(doc_id)
+    data, suffix, name = _original_of(doc)
+    return _move(doc, kind, Path(name).stem, data, suffix, name)
 
 
 # ---------------------------------------------------------------- 複数の写真を1つの議事録にまとめる
@@ -281,7 +329,7 @@ def import_minutes_pages(pages: list[tuple[bytes, str]]) -> tuple[dict, bool, st
 
     # 同じ写真を同じ順番で取り込んだことがあれば、二重に取り込まない
     digest = pages_hash([data for data, _ in pages])
-    existing = store.find_by_hash(digest) or store.find_by_hash(digest, "bylaws")
+    existing = _find_any(digest)
     if existing:
         return existing, False, ""
 
@@ -306,12 +354,10 @@ def import_minutes_pages(pages: list[tuple[bytes, str]]) -> tuple[dict, bool, st
     first = Path(pages[0][1]).stem
     name = f"{first}ほか{len(pages) - 1}枚.pdf" if len(pages) > 1 else f"{first}.pdf"
     info = ai.extract_minutes(ai_pdf, "application/pdf", name, store.meeting_categories())
-    if info.document_type == "規約":
-        doc_id = store.add_document("bylaws", info.title.strip() or Path(name).stem, file_name=name,
-                                    file_path=store.save_file(combined, name), media_type="application/pdf",
-                                    file_hash=digest)
-        note = f"写真 {len(pages)} 枚を1つの PDF にまとめ、{BYLAWS_NOTE}"
-        return store.get_document(doc_id), True, _join(note, shrink_note)
+    if kind := AI_TYPES.get(info.document_type):
+        doc = _register_other(kind, combined, name, info.title.strip() or Path(name).stem, digest, ".pdf", b"")
+        note = f"写真 {len(pages)} 枚を1つの PDF にまとめ、{_moved_note(kind)}"
+        return doc, True, _join(note, shrink_note)
     doc_id = store.add_document(
         "minutes", info.title, meeting_name=info.meeting_name, meeting_date=info.meeting_date,
         agenda=info.agenda, decisions=info.decisions, summary=info.summary, full_text=info.full_text,

@@ -104,7 +104,8 @@ async def import_minutes(file: UploadFile = File(...)):
     data = await file.read()
     doc, created, note = call_ai(importer.import_minutes, data, file.filename or "")
     if created:
-        logger.info("%sを取り込みました: %s（%s）%s", "規約" if doc["kind"] == "bylaws" else "議事録",
+        logger.info("%sを取り込みました: %s（%s）%s",
+                    "議事録" if doc["kind"] == "minutes" else importer.kind_label(doc["kind"]),
                     doc["title"], doc["meeting_date"], note)
     return {**doc, "duplicate": not created, "note": note}
 
@@ -130,15 +131,19 @@ def reread_minutes(doc_id: int):
     return {**doc, "note": note}
 
 
-@app.post("/api/minutes/{doc_id}/to-bylaws")
-def move_minutes_to_bylaws(doc_id: int):
-    """議事録として取り込まれた規約を、管理規約・細則に移す。"""
-    try:
-        doc = importer.move_minutes_to_bylaws(doc_id)
-    except importer.ImportFileError as e:
-        raise HTTPException(404 if "見つかりません" in str(e) else 400, str(e))
-    logger.info("議事録を規約に移しました: %d %s", doc_id, doc["title"])
-    return doc
+class MoveRequest(BaseModel):
+    kind: str  # bylaws（規約）/ standard（標準管理規約）/ finance（財政資料）/ estimate（見積書）
+
+
+@app.post("/api/minutes/{doc_id}/move")
+def move_minutes(doc_id: int, req: MoveRequest):
+    """議事録として取り込まれた規約・見積書・財政資料を、その種類に移す（見積書は AI で読み取る）。"""
+    doc = store.get_document(doc_id)
+    if doc is None or doc["kind"] != "minutes":
+        raise HTTPException(404, "見つかりません")
+    moved = call_ai(importer.move_minutes, doc_id, req.kind)
+    logger.info("議事録を%sに移しました: %d → %d %s", importer.kind_label(req.kind), doc_id, moved["id"], moved["title"])
+    return moved
 
 
 @app.delete("/api/documents/{doc_id}")

@@ -173,13 +173,13 @@ def update_minutes_info(doc_id: int, *, title: str, meeting_name: str, meeting_d
              json.dumps(list(decisions), ensure_ascii=False), summary, full_text, doc_id))
 
 
-def move_to_bylaws(doc_id: int, *, title: str, full_text: str) -> None:
-    """議事録として取り込んでしまった規約を、管理規約・細則（bylaws）に移す。元のファイルはそのまま。"""
+def move_to_reference(doc_id: int, kind: str, *, title: str, full_text: str) -> None:
+    """議事録として取り込んでしまった規約・財政資料などを、その種類（kind）に移す。元のファイルはそのまま。"""
     with connect() as conn:
         conn.execute(
-            """UPDATE documents SET kind = 'bylaws', title = ?, meeting_name = '', meeting_date = '',
+            """UPDATE documents SET kind = ?, title = ?, meeting_name = '', meeting_date = '',
                                     agenda = '[]', decisions = '[]', summary = '', full_text = ? WHERE id = ?""",
-            (title, full_text, doc_id))
+            (kind, title, full_text, doc_id))
 
 
 def update_minutes_index(doc_id: int, *, meeting_name: str | None = None, meeting_date: str | None = None,

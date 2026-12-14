@@ -42,7 +42,7 @@ export const api = {
   },
   editMinutes: (id, body) => request(`/api/minutes/${id}`, json("PATCH", body)),
   rereadMinutes: (id) => request(`/api/minutes/${id}/reread`, { method: "POST" }),
-  moveToBylaws: (id) => request(`/api/minutes/${id}/to-bylaws`, { method: "POST" }),
+  moveMinutes: (id, kind) => request(`/api/minutes/${id}/move`, json("POST", { kind })),
   deleteDocument: (id) => request(`/api/documents/${id}`, { method: "DELETE" }),
   fileUrl: (id) => `${API_BASE}/api/documents/${id}/file`,
   // 質問の根拠にする資料（bylaws：規約・細則／standard：標準管理規約など／finance：財政資料）
