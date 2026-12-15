@@ -28,7 +28,7 @@ TASK_MODELS = {
     "qa": ("AI_MODEL_QA", "claude-sonnet-5-5"),             # 質問への回答
     "qa_deep": ("AI_MODEL_QA_DEEP", "claude-opus-5-5"),     # 質問への回答（「詳しく検討」）
     "compare": ("AI_MODEL_COMPARE", "claude-sonnet-5-5"),   # 見積書の比較
-    "meetmemo": ("AI_MODEL_MEETMEMO", "claude-sonnet-5-5"), # 文字起こし → 議事録案・タスク
+    "meetmemo": ("AI_MODEL_MEETMEMO", "claude-sonnet-5-5"), # 文字起こし → 議事録案・対応事項
     "write": ("AI_MODEL_WRITE", "claude-opus-5-5"),         # 議案書・予算案・引継ぎ書（年に数回・品質優先）
 }
 # 安全上の理由で回答が拒否されたとき、サーバー側で既定の代替モデルに切り替える（対応しているモデルだけ）
@@ -388,7 +388,7 @@ def compare_estimates(project: str, estimates: list[dict], viewpoint: str) -> st
     return "".join(b.text for b in response.content if b.type == "text")
 
 
-# ---------------------------------------------------------------- 課題3：MeetMemo（録音の文字起こし → 議事録案・タスク）
+# ---------------------------------------------------------------- 課題3：MeetMemo（録音の文字起こし → 議事録案・対応事項）
 # 作るのは議事録案（下書き）。理事長を含む3名が確認し、署名人が署名したものが正式な議事録になる
 
 class Task(BaseModel):
@@ -407,8 +407,8 @@ class MeetingMinutes(BaseModel):
 
 
 MEETMEMO_SYSTEM = """あなたはマンション管理組合の理事会の書記です。
-会議の録音を文字起こししたテキストから、理事会の議事録案と、決まったタスクの一覧を作ります。
-- タスクは「誰が・何を・いつまでに」が分かるように書きます。担当者が決まらなかったタスクは担当者を「未定」にします。
+会議の録音を文字起こししたテキストから、理事会の議事録案と、決まった対応事項の一覧を作ります。
+- 対応事項は「誰が・何を・いつまでに」が分かるように書きます。担当者が決まらなかった対応事項は担当者を「未定」にします。
 - 期限が「来週まで」「次回の理事会まで」のように相対的なら、開催日を基準に日付に直します。
 - 発言の聞き取りが怪しい箇所は推測で補わず、［要確認］と書きます。
 - これは確認前の下書きです。理事長を含む3名が内容を確認し、署名人が署名して正式な議事録になります。
@@ -423,7 +423,7 @@ def create_minutes_from_transcript(transcript: str, meeting_name: str, meeting_d
             title=f"【デモ】{meeting_name}",
             agenda=["（見本）駐輪場の放置自転車の撤去"],
             decisions=["（見本）掲示で1か月告知したうえで撤去する"],
-            summary="【デモモードの見本データです】API キーを設定すると、文字起こしから AI が議事録案とタスクを作ります。",
+            summary="【デモモードの見本データです】API キーを設定すると、文字起こしから AI が議事録案と対応事項を作ります。",
             minutes_markdown=f"# 【デモ】{meeting_name} 議事録（案）\n\n- 日時: {meeting_date}\n- 出席者: {'、'.join(members)}\n\n"
                              "（見本）ここに AI が作った議事録案が入ります。\n\n"
                              "議長　　　　　　　　　　　　㊞\n\n議事録署名人　　　　　　　　㊞\n\n議事録署名人　　　　　　　　㊞",
@@ -435,7 +435,7 @@ def create_minutes_from_transcript(transcript: str, meeting_name: str, meeting_d
             {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": transcript},
              "title": "会議の文字起こし"},
             {"type": "text", "text": f"会議名: {meeting_name}\n開催日: {meeting_date}\n参加者: {'、'.join(members) or '不明'}\n\n"
-                                     "この会議の議事録案とタスクを作ってください。"},
+                                     "この会議の議事録案と対応事項を作ってください。"},
         ]}],
         output_format=MeetingMinutes,
     )

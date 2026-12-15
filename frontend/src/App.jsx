@@ -4,8 +4,8 @@ import { api } from "./api.js";
 const TABS = [
   { id: "archive", label: "議事録" },
   { id: "ask", label: "質問する" },
-  { id: "meetmemo", label: "MeetMemo" },
-  { id: "tasks", label: "タスク" },
+  { id: "meetmemo", label: "議事録づくり" },
+  { id: "tasks", label: "対応事項" },
 ];
 
 export default function App() {
@@ -235,7 +235,7 @@ function Archive() {
     <section>
       <div className="card">
         <h2>議事録を取り込む</h2>
-        <p className="hint">Word・Excel の議事録、スキャンした PDF、紙の議事録をスマホで撮影した写真を選んでください。AI が会議名（理事会・総会など。会議の種類は「タスク」→「組合の設定」で追加できます）・開催日・議題を読み取り、会議ごとに日付順で整理します（複数選択できます。取り込み済みのファイルは飛ばします）。大きな PDF や写真は、自動で小さくしてから読み取ります。1つの議事録を何枚かに分けて撮影したときは、下の「まとめる」ボタンを使ってください。</p>
+        <p className="hint">Word・Excel の議事録、スキャンした PDF、紙の議事録をスマホで撮影した写真を選んでください。AI が会議名（理事会・総会など。会議の種類は「対応事項」→「組合の設定」で追加できます）・開催日・議題を読み取り、会議ごとに日付順で整理します（複数選択できます。取り込み済みのファイルは飛ばします）。大きな PDF や写真は、自動で小さくしてから読み取ります。1つの議事録を何枚かに分けて撮影したときは、下の「まとめる」ボタンを使ってください。</p>
         <label className="file-button">
           {busy ? "読み取り中…" : "ファイルを選ぶ（Word・Excel・PDF・写真）"}
           <input type="file" multiple accept=".docx,.xlsx,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.txt,.md" onChange={onUpload} disabled={busy} hidden />
@@ -691,7 +691,7 @@ function MeetMemo({ onDone }) {
   }, []);
   const open = (id) => run(async () => setSelected(await api.getDraft(id)));
   const remove = (id) => {
-    if (!confirm("この議事録案を削除しますか？（この議事録案のタスクも消えます。元に戻せません）")) return;
+    if (!confirm("この議事録案を削除しますか？（この議事録案の対応事項も消えます。元に戻せません）")) return;
     run(async () => {
       await api.deleteDocument(id);
       setSelected(null);
@@ -720,14 +720,14 @@ function MeetMemo({ onDone }) {
     <section>
       <form className="card" onSubmit={submit}>
         <h2>会議の文字起こしから議事録案を作る</h2>
-        <p className="hint">スマホの録音アプリの文字起こし機能などで作ったテキストを貼り付けてください。AI が理事会の書式で議事録案（下書き）を作り、決まったタスクを担当者ごとに整理します。議事録案は「議事録」には入りません。理事長を含む3名で確認し、署名人の署名をもらった議事録を「議事録」タブで取り込んでください。</p>
+        <p className="hint">スマホの録音アプリの文字起こし機能などで作ったテキストを貼り付けてください。AI が理事会の書式で議事録案（下書き）を作り、決まった対応事項を担当者ごとに整理します。議事録案は「議事録」には入りません。理事長を含む3名で確認し、署名人の署名をもらった議事録を「議事録」タブで取り込んでください。</p>
         <div className="row">
           <label>会議名
             <select value={form.meeting_name} onChange={set("meeting_name")}>{names.map((n) => <option key={n}>{n}</option>)}</select>
           </label>
           <label>開催日<input type="date" value={form.meeting_date} onChange={set("meeting_date")} required /></label>
         </div>
-        <label>参加者（1行に1人。「名前, メールアドレス」と書くと、タスクをメールで通知できます）
+        <label>参加者（1行に1人。「名前, メールアドレス」と書くと、対応事項をメールで通知できます）
           <textarea rows={3} value={form.members} onChange={set("members")} placeholder={"山田太郎, yamada@example.com\n佐藤花子"} />
         </label>
         <label>文字起こし
@@ -737,7 +737,7 @@ function MeetMemo({ onDone }) {
           テキストファイルから読み込む
           <input type="file" accept=".txt,.md" onChange={onTextFile} hidden />
         </label>
-        <button type="submit" disabled={busy || !form.transcript.trim()}>{busy ? "議事録案を作成中…" : "議事録案とタスクを作る"}</button>
+        <button type="submit" disabled={busy || !form.transcript.trim()}>{busy ? "議事録案を作成中…" : "議事録案と対応事項を作る"}</button>
         <ErrorText error={error} />
       </form>
 
@@ -745,12 +745,12 @@ function MeetMemo({ onDone }) {
         <div className="card answer">
           <h2>{result.document.title}</h2>
           <pre className="fulltext">{result.document.full_text}</pre>
-          <h4>タスク（{result.tasks.length}件）</h4>
+          <h4>対応事項（{result.tasks.length}件）</h4>
           <ul>{result.tasks.map((t) => <li key={t.id}>{t.assignee}：{t.description}（期限 {t.due_date || "未定"}）</li>)}</ul>
           <p className="hint">下の「議事録案（確認・署名待ち）」に保存しました。Word で出力して確認・修正し、署名をもらってください。</p>
           <div className="actions">
             <a className="button secondary" href={api.docxUrl(result.document.id)}>Word で出力</a>
-            <button onClick={onDone}>タスクを確認・通知する</button>
+            <button onClick={onDone}>対応事項を確認・通知する</button>
           </div>
         </div>
       )}
@@ -789,7 +789,7 @@ function MeetMemo({ onDone }) {
   );
 }
 
-// ---------------------------------------------------------------- タスク
+// ---------------------------------------------------------------- 対応事項
 
 function Tasks({ mailReady }) {
   const [tasks, setTasks] = useState([]);
@@ -830,11 +830,11 @@ function Tasks({ mailReady }) {
       <ProgressCheck tasks={tasks} mailReady={mailReady} onChanged={() => run(load)} />
 
       <div className="toolbar">
-        <p className="hint">未完了のタスクを期限の近い順に表示しています。</p>
+        <p className="hint">未完了の対応事項を期限の近い順に表示しています。</p>
         <a className="button secondary" href={api.excelUrl()}>Excel で出力</a>
       </div>
       <ErrorText error={error} />
-      {tasks.length === 0 && <p className="hint">タスクはまだありません。MeetMemo で議事録案を作ると、ここに追加されます。</p>}
+      {tasks.length === 0 && <p className="hint">対応事項はまだありません。「議事録づくり」で議事録案を作ると、ここに追加されます。</p>}
       <ul className="tasks">
         {tasks.map((t) => (
           <li key={t.id} className={t.status === "done" ? "done" : ""}>
@@ -927,7 +927,7 @@ function useSettings() {
   return [settings, setSettings];
 }
 
-// 次回の議案書（案）：理事会・その他の会議は配布の期限、総会は予算案も作って段取りごとのタスクにする
+// 次回の議案書（案）：理事会・その他の会議は配布の期限、総会は予算案も作って段取りごとの対応事項にする
 function NextMeeting({ onCreated, settings }) {
   const [form, setForm] = useState({ meeting_name: "理事会", meeting_date: "", assignee: "理事長", email: "", budget_year: "" });
   const [docs, setDocs] = useState([]);
@@ -966,7 +966,7 @@ function NextMeeting({ onCreated, settings }) {
     });
   };
   const remove = (doc) => {
-    const what = doc.kind === "budget" ? "この予算案" : "この議案書（案）（準備のタスクも消えます）";
+    const what = doc.kind === "budget" ? "この予算案" : "この議案書（案）（準備の対応事項も消えます）";
     if (!confirm(`${what}を削除しますか？`)) return;
     run(async () => {
       await api.deleteDocument(doc.id);
@@ -980,7 +980,7 @@ function NextMeeting({ onCreated, settings }) {
     <form className="card" onSubmit={submit}>
       <h2>次回の議案書・予算案</h2>
       <p className="hint">
-        開催日を入れると、継続審議の件・未完了の作業・前回の決議などをもとに AI が議案書の案を作り、準備のタスクを登録します。
+        開催日を入れると、継続審議の件・未完了の作業・前回の決議などをもとに AI が議案書の案を作り、準備の対応事項を登録します。
         総会のときは、財政資料（「質問する」の 5 で登録）・見積書・議事録をもとに予算案も作ります。
       </p>
       <div className="row">
@@ -1002,7 +1002,7 @@ function NextMeeting({ onCreated, settings }) {
       </div>
       {steps.length > 0 && (
         <div className="schedule">
-          <p className="hint">登録するタスク（期限）</p>
+          <p className="hint">登録する対応事項（期限）</p>
           <ol>
             {steps.map(([label, w, d]) => (
               <li key={label} className={d < today ? "past" : ""}>{d}（{w}週間前）　{label}{d < today && "　※期限を過ぎています"}</li>
@@ -1122,7 +1122,7 @@ function ProgressCheck({ tasks, mailReady, onChanged }) {
   return (
     <div className="card">
       <h2>担当者に進捗を確認</h2>
-      <p className="hint">理事会で決議した作業のうち未完了のものを、担当者ごとに1通にまとめて尋ねます。返事は各タスクの「進捗」に書き留めてください。</p>
+      <p className="hint">理事会で決議した作業のうち未完了のものを、担当者ごとに1通にまとめて尋ねます。返事は各対応事項の「進捗」に書き留めてください。</p>
       <ul className="people">
         {people.map(([name, items]) => {
           const last = items.map((t) => t.checked_at).filter(Boolean).sort().pop();
@@ -1192,7 +1192,7 @@ function Handover() {
   return (
     <div className="card">
       <h2>理事長の引継ぎ</h2>
-      <p className="hint">次の理事長に伝えたいことを、気づいたときに書き留めてください。役員の交代時に「引継ぎ書を作る」を押すと、書き留めた事項と議事録・タスク・見積書・財政資料をもとに AI が引継ぎ書をまとめます。</p>
+      <p className="hint">次の理事長に伝えたいことを、気づいたときに書き留めてください。役員の交代時に「引継ぎ書を作る」を押すと、書き留めた事項と議事録・対応事項・見積書・財政資料をもとに AI が引継ぎ書をまとめます。</p>
       <form onSubmit={add}>
         <label>引継ぎ事項
           <textarea rows={2} value={content} onChange={(e) => setContent(e.target.value)} placeholder="例：管理会社との契約更新は毎年3月。更新前に見積の見直しを依頼すること" />

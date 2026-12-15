@@ -508,7 +508,7 @@ def compare_estimates(req: CompareRequest):
     return {"text": text}
 
 
-# ---------------------------------------------------------------- 課題3：MeetMemo（文字起こし → 議事録案・タスク）
+# ---------------------------------------------------------------- 課題3：MeetMemo（文字起こし → 議事録案・対応事項）
 # MeetMemo が作るのは議事録案（下書き）で、議事録の一覧・質問・Excel 出力には含めない。
 # 3名の確認と署名人の署名を経た正式な議事録は、「議事録」タブで取り込む。
 
@@ -588,7 +588,7 @@ class TaskUpdate(BaseModel):
 @app.patch("/api/tasks/{task_id}")
 def update_task(task_id: int, upd: TaskUpdate):
     if store.get_task(task_id) is None:
-        raise HTTPException(404, "タスクが見つかりません")
+        raise HTTPException(404, "対応事項が見つかりません")
     if upd.status not in (None, "open", "done"):
         raise HTTPException(400, "status は open か done です")
     fields = upd.model_dump(exclude_none=True, exclude={"checked"})
@@ -603,7 +603,7 @@ def notify_task(task_id: int):
     """担当者にメールで通知する。メールの設定が無ければ、送らずに文面だけ返す。"""
     task = store.get_task(task_id)
     if task is None:
-        raise HTTPException(404, "タスクが見つかりません")
+        raise HTTPException(404, "対応事項が見つかりません")
     subject, body = outputs.task_mail(task)
     if not task["email"]:
         return {"sent": False, "reason": "担当者のメールアドレスが登録されていません", "subject": subject, "body": body}
@@ -615,11 +615,11 @@ def notify_task(task_id: int):
         logger.error("通知メールを送れませんでした: %s", e)
         raise HTTPException(502, "メールを送れませんでした。.env の Gmail の設定を確認してください")
     store.update_task(task_id, notified_at=store.now())
-    logger.info("タスク %d を通知しました", task_id)
+    logger.info("対応事項 %d を通知しました", task_id)
     return {"sent": True, "subject": subject, "body": body}
 
 
-# ---------------------------------------------------------------- タスク：次回理事会の議案書案・担当者への進捗確認・理事長の引継ぎ
+# ---------------------------------------------------------------- 対応事項：次回理事会の議案書案・担当者への進捗確認・理事長の引継ぎ
 
 def _text_doc(title: str, lines: list[str]) -> list[dict]:
     """文字だけの資料を1つ作る（中身が無ければ空のリスト）。"""
@@ -750,7 +750,7 @@ def _board_agenda(req: NextMeeting, name: str, held: date, settings: dict) -> di
 
 
 def _general_meeting(req: NextMeeting, held: date, settings: dict) -> dict:
-    """総会：予算案と議案書の案を作り、段取り（作る→理事会で承認→監事の監査→配布）をタスクにする。"""
+    """総会：予算案と議案書の案を作り、段取り（作る→理事会で承認→監事の監査→配布）を対応事項にする。"""
     start = settings["fiscal_start_month"]
     year = req.budget_year or fiscal_year_of(held, start)
     label, settled = fiscal_label(year, start), fiscal_label(year - 1, start)
@@ -796,7 +796,7 @@ def _general_meeting(req: NextMeeting, held: date, settings: dict) -> dict:
 
 @app.post("/api/next-meeting")
 def next_meeting(req: NextMeeting):
-    """次回の議案書（案）を AI で作り、準備のタスクを登録する。総会は予算案も作り、段取りごとのタスクにする。"""
+    """次回の議案書（案）を AI で作り、準備の対応事項を登録する。総会は予算案も作り、段取りごとの対応事項にする。"""
     try:
         held = date.fromisoformat(req.meeting_date)
     except ValueError:
@@ -859,7 +859,7 @@ class HandoverRequest(BaseModel):
 
 @app.post("/api/handover")
 def create_handover(req: HandoverRequest):
-    """書き溜めた引継ぎ事項・議事録・タスク・見積書・財政資料から、AI が引継ぎ書を作る。"""
+    """書き溜めた引継ぎ事項・議事録・対応事項・見積書・財政資料から、AI が引継ぎ書を作る。"""
     minutes = store.list_documents("minutes")
     estimates = [f'・{e["meeting_name"]}／{e["title"]}（見積日 {e["meeting_date"] or "不明"}）：税込 '
                  f'{e["details"].get("total_with_tax", 0):,} 円' for e in store.list_documents("estimate")]
@@ -867,7 +867,7 @@ def create_handover(req: HandoverRequest):
              for n in reversed(store.list_notes())]
     try:
         docs = (_text_doc("前任者が書き溜めた引継ぎ事項", notes)
-                + _text_doc("理事会で決議した作業（タスク）", _tasks_lines(store.list_tasks()))
+                + _text_doc("理事会で決議した作業（対応事項）", _tasks_lines(store.list_tasks()))
                 + _text_doc("議事録の一覧（決定事項）", _minutes_index(minutes))
                 + _minutes_docs(minutes, 6)
                 + _minutes_docs(store.list_documents("draft"), 2, "議事録案（未確定）")

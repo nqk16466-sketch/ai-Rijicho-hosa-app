@@ -1,4 +1,4 @@
-"""出力：Excel（議事録の索引・タスク一覧）と、タスクのメール通知。"""
+"""出力：Excel（議事録の索引・対応事項一覧）と、対応事項のメール通知。"""
 
 import io
 import os
@@ -38,7 +38,7 @@ def build_excel(minutes: list[dict], tasks: list[dict], estimates: list[dict] = 
              m["summary"], m["file_name"]]
             for m in minutes],
            [14, 12, 24, 40, 40, 60, 24], first=True)
-    _sheet(wb, "タスク",
+    _sheet(wb, "対応事項",
            ["状態", "期限", "担当者", "内容", "会議", "通知日時"],
            [["完了" if t["status"] == "done" else "未完了", t["due_date"], t["assignee"], t["description"],
              f'{t["meeting_title"]}（{t["meeting_date"]}）', t["notified_at"]] for t in tasks],
@@ -61,7 +61,7 @@ def build_excel(minutes: list[dict], tasks: list[dict], estimates: list[dict] = 
 DOCX_NOTES = {
     "draft": "【議事録案（下書き）】理事長を含む3名の確認と、署名人の署名を経て正式な議事録になります。",
     "agenda": "【議案書（案）】AI が作った下書きです。理事長が確認・修正してから、開催日の2週間前までに配布してください。",
-    "handover": "【引継ぎ書】AI が議事録・タスク・資料から作った下書きです。内容を確認・補足してから引き継いでください。",
+    "handover": "【引継ぎ書】AI が議事録・対応事項・資料から作った下書きです。内容を確認・補足してから引き継いでください。",
 }
 
 
@@ -94,10 +94,10 @@ def mail_configured() -> bool:
 
 def task_mail(task: dict) -> tuple[str, str]:
     """通知メールの件名と本文を作る。"""
-    subject = f"【理事会タスク】{task['description'][:30]}"
+    subject = f"【理事会の対応事項】{task['description'][:30]}"
     body = (
         f"{task['assignee']} 様\n\n"
-        f"{task['meeting_title']}（{task['meeting_date']}）で、次のタスクの担当になりました。\n\n"
+        f"{task['meeting_title']}（{task['meeting_date']}）で、次の対応事項の担当になりました。\n\n"
         f"・内容：{task['description']}\n"
         f"・期限：{task['due_date'] or '未定'}\n\n"
         "対応が終わったら、理事会アプリで「完了」にしてください。\n"
