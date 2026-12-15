@@ -48,7 +48,9 @@ store.init()
 # 合言葉は Render の画面（Environment）だけに設定し、コードや GitHub には書かない。
 # 公開版（PUBLIC_DEMO=1）で合言葉が未設定なら、だれも開けないようにする（設定し忘れて誰でも開ける状態にしないため）。
 # 自分のパソコン（127.0.0.1）で使うときは、合言葉を設定しなければ今までどおり開ける。
-OPEN_PATHS = {"/api/status"}  # Render の死活確認（合言葉を送れない）。モードとモデル名しか返さない
+# Render の死活確認（合言葉を送れない。モードとモデル名しか返さない）と、アイコンの画像。
+# iPhone はホーム画面のアイコンを合言葉なしで取りに来ることがあるため、アイコンは合言葉なしで返す
+OPEN_PATHS = {"/api/status", "/favicon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"}
 
 
 def _authorized(header: str, user: str, password: str) -> bool:
