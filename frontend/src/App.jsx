@@ -235,7 +235,7 @@ function Archive() {
     <section>
       <div className="card">
         <h2>議事録を取り込む</h2>
-        <p className="hint">Word・Excel の議事録、スキャンした PDF、紙の議事録をスマホで撮影した写真を選んでください。AI が会議名（理事会・総会など。会議の種類は「対応事項」→「組合の設定」で追加できます）・開催日・議題を読み取り、会議ごとに日付順で整理します（複数選択できます。取り込み済みのファイルは飛ばします）。大きな PDF や写真は、自動で小さくしてから読み取ります。1つの議事録を何枚かに分けて撮影したときは、下の「まとめる」ボタンを使ってください。</p>
+        <p className="hint">Word・Excel の議事録、スキャンした PDF、紙の議事録をスマホで撮影した写真を選んでください。AI が会議名（理事会・総会など。会議の種類は「対応事項」→「5. 組合の設定」で追加できます）・開催日・議題を読み取り、会議ごとに日付順で整理します（複数選択できます。取り込み済みのファイルは飛ばします）。大きな PDF や写真は、自動で小さくしてから読み取ります。1つの議事録を何枚かに分けて撮影したときは、下の「まとめる」ボタンを使ってください。</p>
         <label className="file-button">
           {busy ? "読み取り中…" : "ファイルを選ぶ（Word・Excel・PDF・写真）"}
           <input type="file" multiple accept=".docx,.xlsx,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.txt,.md" onChange={onUpload} disabled={busy} hidden />
@@ -791,7 +791,18 @@ function MeetMemo({ onDone }) {
 
 // ---------------------------------------------------------------- 対応事項
 
+// 対応事項の画面の中の切り替え（「質問する」と同じ形）。よく使う一覧を最初に出す
+const TASK_MODES = [
+  { id: "list", label: "1. 対応事項の一覧", hint: "理事会で決まった、まだ終わっていない対応事項を期限の近い順に表示しています。終わったらチェックを付けてください。" },
+  { id: "check", label: "2. 進捗を確認", hint: "未完了の対応事項を、担当者ごとに1通にまとめて進み具合を尋ねます。" },
+  { id: "next", label: "3. 次回の議案書・予算案", hint: "開催日を入れると、AI が議案書の案を作り、準備の対応事項を登録します。総会は予算案も作ります。" },
+  { id: "handover", label: "4. 引継ぎ", hint: "次の理事長に伝えたいことを書き留め、役員の交代時に引継ぎ書を作ります。" },
+  { id: "settings", label: "5. 組合の設定", hint: "会議の種類と、総会・理事会の段取り（何週間前に何をするか）を設定します。" },
+];
+
 function Tasks({ mailReady }) {
+  const [mode, setMode] = useState("list");
+  const current = TASK_MODES.find((m) => m.id === mode);
   const [tasks, setTasks] = useState([]);
   const [preview, setPreview] = useState(null);
   const [settings, setSettings] = useSettings();
@@ -826,15 +837,26 @@ function Tasks({ mailReady }) {
 
   return (
     <section>
-      <NextMeeting onCreated={() => run(load)} settings={settings} />
-      <ProgressCheck tasks={tasks} mailReady={mailReady} onChanged={() => run(load)} />
+      <div className="modes">
+        {TASK_MODES.map((m) => (
+          <button key={m.id} className={m.id === mode ? "" : "secondary"} onClick={() => setMode(m.id)}>{m.label}</button>
+        ))}
+      </div>
+      <p className="hint">{current.hint}</p>
+      <ErrorText error={error} />
 
+      {mode === "check" && <ProgressCheck tasks={tasks} mailReady={mailReady} onChanged={() => run(load)} />}
+      {mode === "next" && <NextMeeting onCreated={() => run(load)} settings={settings} />}
+      {mode === "handover" && <Handover />}
+      {mode === "settings" && <SettingsCard settings={settings} onSaved={setSettings} />}
+
+      {mode === "list" && <>
       <div className="toolbar">
-        <p className="hint">未完了の対応事項を期限の近い順に表示しています。</p>
+        <span className="hint">{tasks.length > 0 && `未完了 ${tasks.filter((t) => t.status !== "done").length} 件`}</span>
         <a className="button secondary" href={api.excelUrl()}>Excel で出力</a>
       </div>
-      <ErrorText error={error} />
       {tasks.length === 0 && <p className="hint">対応事項はまだありません。「議事録づくり」で議事録案を作ると、ここに追加されます。</p>}
+      {tasks.length > 0 && tasks.every((t) => t.status === "done") && <p className="all-done">すべての対応事項が完了しています。</p>}
       <ul className="tasks">
         {tasks.map((t) => (
           <li key={t.id} className={t.status === "done" ? "done" : ""}>
@@ -853,9 +875,7 @@ function Tasks({ mailReady }) {
           </li>
         ))}
       </ul>
-
-      <Handover />
-      <SettingsCard settings={settings} onSaved={setSettings} />
+      </>}
 
       {preview && <MailPreview preview={preview} onClose={() => setPreview(null)} />}
     </section>
@@ -1118,7 +1138,11 @@ function ProgressCheck({ tasks, mailReady, onChanged }) {
     setPreview(null);
     onChanged();
   });
-  if (people.length === 0) return null;
+  if (people.length === 0) {
+    return tasks.length === 0
+      ? <p className="hint">対応事項はまだありません。「議事録づくり」で議事録案を作ると、ここで進み具合を尋ねられます。</p>
+      : <p className="all-done">すべての対応事項が完了しています。進み具合を尋ねる相手はいません。</p>;
+  }
   return (
     <div className="card">
       <h2>担当者に進捗を確認</h2>

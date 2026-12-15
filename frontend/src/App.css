@@ -27,7 +27,9 @@ h4 { margin: 14px 0 4px; }
 nav { display: flex; gap: 4px; border-bottom: 2px solid var(--line); }
 nav button {
   flex: 1; background: none; color: var(--muted); border: none; border-radius: 8px 8px 0 0;
-  padding: 10px 4px; font-weight: bold;
+  padding: 10px 2px; font-weight: bold;
+  /* スマホの幅でも「議事録づくり」が1行に収まるよう、狭い画面では文字を少し小さくする */
+  white-space: nowrap; font-size: clamp(0.82rem, 3.9vw, 1rem);
 }
 nav button.active { background: var(--main); color: white; }
 
@@ -149,3 +151,4 @@ select { width: 100%; padding: 10px; font-size: 1rem; border: 1px solid #ccd3de;
 .ref-title { flex: 1; min-width: 0; }
 .badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px; font-size: 0.78em; background: #eef2f7; color: #456; }
 .badge.ok { background: #e6f4ea; color: #1e6b34; }
+.all-done { background: #e6f4ea; color: #1e6b34; border-radius: 8px; padding: 10px 12px; font-weight: bold; margin: 4px 0 10px; }
