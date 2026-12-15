@@ -5,11 +5,16 @@ frontend/dist（npm run build で作る画面）があれば、画面もこの�
 """
 
 import base64
+import asyncio
 import binascii
+import hashlib
+import hmac
+import html
 import logging
 import os
 import secrets
 import smtplib
+import time
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -17,7 +22,8 @@ from urllib.parse import quote
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -38,18 +44,45 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# 画面のプログラム（約270KB）などを圧縮して送る（約3分の1になり、iPhone で開くのが速くなる）
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 store.init()
+
+
+@app.middleware("http")
+async def cache_headers(request: Request, call_next):
+    """画面のファイルを端末に残し、2回目からは送り直さないようにする。"""
+    res = await call_next(request)
+    path = request.url.path
+    if res.status_code == 200 and "cache-control" not in res.headers:
+        if path.startswith("/assets/"):
+            # ビルドのたびに名前が変わるファイル（index-xxxx.js）なので、長く残してよい
+            res.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+        elif path.endswith(".png"):
+            res.headers["Cache-Control"] = "private, max-age=86400"
+        elif not path.startswith("/api/"):
+            # 入口のページ（index.html）は、新しい版にすぐ入れ替わるよう毎回確かめる
+            res.headers["Cache-Control"] = "no-cache"
+    return res
 
 
 # ---------------------------------------------------------------- 合言葉（公開版）
 
-# 公開版では、ID と合言葉（APP_USER / APP_PASSWORD）を知っている人だけが開けるようにする（HTTP ベーシック認証）。
+# 公開版では、ID と合言葉（APP_USER / APP_PASSWORD）を知っている人だけが開けるようにする。
 # 合言葉は Render の画面（Environment）だけに設定し、コードや GitHub には書かない。
 # 公開版（PUBLIC_DEMO=1）で合言葉が未設定なら、だれも開けないようにする（設定し忘れて誰でも開ける状態にしないため）。
 # 自分のパソコン（127.0.0.1）で使うときは、合言葉を設定しなければ今までどおり開ける。
-# Render の死活確認（合言葉を送れない。モードとモデル名しか返さない）と、アイコンの画像。
-# iPhone はホーム画面のアイコンを合言葉なしで取りに来ることがあるため、アイコンは合言葉なしで返す
+#
+# 入り方は2つ：
+# - ログイン画面（/login）で ID と合言葉を入れると、ログインの印（Cookie）を30日間残す。
+#   iPhone のホーム画面から開いたアプリでは、ブラウザの ID・合言葉の窓（ベーシック認証）が出ないため、この画面を使う。
+# - HTTP ベーシック認証のヘッダー（curl -u など）。今までどおり受け付ける。
+# Render の死活確認（合言葉を送れない。モードとモデル名しか返さない）と、アイコンの画像は合言葉なしで返す。
+# iPhone はホーム画面のアイコンを合言葉なしで取りに来ることがあるため。
 OPEN_PATHS = {"/api/status", "/favicon.png", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"}
+LOGIN_PATH = "/login"
+COOKIE_NAME = "rijicho_login"
+COOKIE_DAYS = 30
 
 
 def _authorized(header: str, user: str, password: str) -> bool:
@@ -59,23 +92,105 @@ def _authorized(header: str, user: str, password: str) -> bool:
         given_user, _, given_password = base64.b64decode(header[6:]).decode("utf-8").partition(":")
     except (binascii.Error, UnicodeDecodeError):
         return False
+    return _same(given_user, user) & _same(given_password, password)
+
+
+def _same(a: str, b: str) -> bool:
     # 比べる時間で中身を推測されないよう、compare_digest で比べる
-    return (secrets.compare_digest(given_user.encode(), user.encode())
-            & secrets.compare_digest(given_password.encode(), password.encode()))
+    return secrets.compare_digest(a.encode(), b.encode())
+
+
+def _sign(user: str, password: str, expires: int) -> str:
+    # 合言葉を鍵にした署名。合言葉を変えると、それまでのログインの印は使えなくなる
+    return hmac.new(password.encode(), f"{user}:{expires}".encode(), hashlib.sha256).hexdigest()
+
+
+def _make_cookie(user: str, password: str) -> str:
+    expires = int(time.time()) + COOKIE_DAYS * 86400
+    return f"{expires}.{_sign(user, password, expires)}"
+
+
+def _cookie_ok(value: str, user: str, password: str) -> bool:
+    expires, _, sig = value.partition(".")
+    if not expires.isdigit() or int(expires) < time.time():
+        return False
+    return _same(sig, _sign(user, password, int(expires)))
+
+
+def _safe_next(path: str) -> str:
+    # ログイン後に戻る先は、このサイトの中だけにする（ほかのサイトへ飛ばされないように）
+    return path if path.startswith("/") and not path.startswith("//") and not path.startswith(LOGIN_PATH) else "/"
+
+
+def _login_page(next_path: str, error: str = "", status: int = 401) -> HTMLResponse:
+    err = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    body = f"""<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI理事長</title>
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="AI理事長">
+<meta name="theme-color" content="#1f5fa8">
+<style>
+body{{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;background:#eef3f9;color:#1d2733}}
+main{{box-sizing:border-box;width:calc(100% - 32px);max-width:400px;margin:12vh auto 0;padding:28px 24px;background:#fff;border-radius:16px;box-shadow:0 4px 18px rgba(0,0,0,.08)}}
+h1{{display:flex;align-items:center;gap:10px;font-size:22px;margin:0 0 20px}}
+h1 img{{width:44px;height:44px;border-radius:10px}}
+label{{display:block;font-size:15px;margin:14px 0 6px}}
+input{{box-sizing:border-box;width:100%;font-size:17px;padding:12px;border:1px solid #b9c6d6;border-radius:10px}}
+button{{width:100%;margin-top:22px;padding:14px;font-size:17px;font-weight:bold;color:#fff;background:#1f5fa8;border:0;border-radius:10px}}
+.err{{color:#b3261e;font-size:15px;margin:0 0 8px}}
+</style></head>
+<body><main>
+<h1><img src="/icon-192.png" alt="">AI理事長</h1>
+{err}
+<form method="post" action="{LOGIN_PATH}">
+<input type="hidden" name="next" value="{html.escape(next_path)}">
+<label for="u">ID</label>
+<input id="u" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" required>
+<label for="p">合言葉</label>
+<input id="p" name="password" type="password" autocomplete="current-password" required>
+<button type="submit">ログイン</button>
+</form>
+</main></body></html>"""
+    return HTMLResponse(body, status_code=status,
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.middleware("http")
 async def require_password(request: Request, call_next):
     password = os.getenv("APP_PASSWORD", "")
-    if request.url.path in OPEN_PATHS or (not password and os.getenv("PUBLIC_DEMO") != "1"):
+    user = os.getenv("APP_USER", "demo")
+    path = request.url.path
+    if path in OPEN_PATHS or (not password and os.getenv("PUBLIC_DEMO") != "1"):
         return await call_next(request)
     if not password:
         return PlainTextResponse("合言葉（APP_PASSWORD）が設定されていないため、開けません。Render の Environment で設定してください。",
                                  status_code=503)
-    if not _authorized(request.headers.get("authorization", ""), os.getenv("APP_USER", "demo"), password):
-        return PlainTextResponse("ID と合言葉を入れてください。", status_code=401,
-                                 headers={"WWW-Authenticate": 'Basic realm="ai-rijicho-hosa", charset="UTF-8"'})
-    return await call_next(request)
+
+    if path == LOGIN_PATH:
+        if request.method != "POST":
+            return _login_page(_safe_next(request.query_params.get("next", "/")), status=200)
+        form = await request.form()
+        next_path = _safe_next(str(form.get("next", "/")))
+        if not (_same(str(form.get("username", "")), user) & _same(str(form.get("password", "")), password)):
+            await asyncio.sleep(1)  # 総当たりで試されにくくする
+            return _login_page(next_path, "ID か合言葉が違います。")
+        res = RedirectResponse(next_path, status_code=303)
+        res.set_cookie(COOKIE_NAME, _make_cookie(user, password), max_age=COOKIE_DAYS * 86400, httponly=True,
+                       secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https", samesite="lax")
+        return res
+
+    if (_cookie_ok(request.cookies.get(COOKIE_NAME, ""), user, password)
+            or _authorized(request.headers.get("authorization", ""), user, password)):
+        return await call_next(request)
+    if path.startswith("/api/"):
+        # 画面からの呼び出し。画面の側でログイン画面に移る
+        return PlainTextResponse("ID と合言葉を入れてください。", status_code=401)
+    # 画面を開こうとしたとき：ログイン画面を出す（ブラウザの ID・合言葉の窓は出さない）
+    nxt = path + (f"?{request.url.query}" if request.url.query else "")
+    return _login_page(_safe_next(nxt))
 
 
 # ---------------------------------------------------------------- 共通

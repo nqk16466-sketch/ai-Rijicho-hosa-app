@@ -3,6 +3,11 @@ export const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
 async function request(path, options = {}) {
   const res = await fetch(`${API_BASE}${path}`, options);
+  // 公開版でログインの期限が切れたとき：ログイン画面に移る
+  if (res.status === 401 && !API_BASE) {
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    throw new Error("ログインし直してください");
+  }
   if (!res.ok) {
     let message = `エラーが起きました（${res.status}）`;
     try {
