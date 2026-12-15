@@ -5,7 +5,9 @@ services:
   - type: web
     name: ai-rijicho-hosa
     runtime: docker
-    plan: free
+    # 有料のプラン（0.5 CPU・512 MB、月$7、秒単位の日割り。旧名 starter）。無料プランと違い、使われなくても休止しない
+    # 評価が終わったら、Render の画面（Settings → Compute）で Free に戻し、ここも free に戻す
+    plan: 0.5c-512mb
     healthCheckPath: /api/status
     envVars:
       - key: AI_MODE

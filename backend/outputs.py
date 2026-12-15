@@ -101,7 +101,7 @@ def task_mail(task: dict) -> tuple[str, str]:
         f"・内容：{task['description']}\n"
         f"・期限：{task['due_date'] or '未定'}\n\n"
         "対応が終わったら、理事会アプリで「完了」にしてください。\n"
-        "（このメールは AI理事長補佐 から自動で送信しています）\n"
+        "（このメールは AI理事長 から自動で送信しています）\n"
     )
     return subject, body
 
@@ -116,7 +116,7 @@ def progress_mail(assignee: str, tasks: list[dict]) -> tuple[str, str]:
         "それぞれの進み具合（完了・対応中・困っていること）を、このメールへの返信で教えてください。\n\n"
         + "\n".join(lines)
         + "\n\n終わっているものがあれば、理事会アプリで「完了」にしていただいても結構です。\n"
-        "（このメールは AI理事長補佐 から送信しています）\n"
+        "（このメールは AI理事長 から送信しています）\n"
     )
     return subject, body
 

@@ -20,7 +20,7 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <h1>AI理事長補佐</h1>
+        <h1>AI理事長</h1>
         {status?.public_demo ? (
           <p className="banner">
             公開デモ：AI は呼ばず、見本の結果を表示しています。取り込んだファイルはほかの人にも見え、サーバーの再起動で消えます。

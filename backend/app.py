@@ -1,4 +1,4 @@
-"""AI理事長補佐（MeetMemo）の API サーバー。
+"""AI理事長（MeetMemo）の API サーバー。
 
 起動: .venv\\Scripts\\python.exe -m uvicorn backend.app:app --port 8000
 frontend/dist（npm run build で作る画面）があれば、画面もこのサーバーから配信する（公開用）。
@@ -31,7 +31,7 @@ logger = logging.getLogger("ai-rijicho-hosa")
 
 
 # 受け付ける大きさの上限（元ファイルの上限＋フォームの余白）。AI に送る分は compress.py で小さくする
-app = FastAPI(title="AI理事長補佐 API", max_body_size=importer.MAX_FILE_BYTES + 1024 * 1024)
+app = FastAPI(title="AI理事長 API", max_body_size=importer.MAX_FILE_BYTES + 1024 * 1024)
 app.add_middleware(
     CORSMiddleware,
     # 画面を置く場所（開発中の Vite と、将来の GitHub Pages）だけから呼べるようにする
@@ -50,7 +50,7 @@ store.init()
 # 自分のパソコン（127.0.0.1）で使うときは、合言葉を設定しなければ今までどおり開ける。
 # Render の死活確認（合言葉を送れない。モードとモデル名しか返さない）と、アイコンの画像。
 # iPhone はホーム画面のアイコンを合言葉なしで取りに来ることがあるため、アイコンは合言葉なしで返す
-OPEN_PATHS = {"/api/status", "/favicon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"}
+OPEN_PATHS = {"/api/status", "/favicon.png", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"}
 
 
 def _authorized(header: str, user: str, password: str) -> bool:
