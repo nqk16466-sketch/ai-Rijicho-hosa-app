@@ -14,7 +14,6 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
-import anthropic
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -96,6 +95,7 @@ async def read_upload(file: UploadFile, allowed_suffixes: set[str]) -> tuple[byt
 
 def call_ai(func, *args):
     """AI の呼び出しで起きるエラーを、画面に出せる日本語のメッセージにする。"""
+    import anthropic  # 起動を速くするため、ここで読み込む（2回目からは読み込み済みのものを使う）
     try:
         return func(*args)
     except importer.ImportFileError as e:

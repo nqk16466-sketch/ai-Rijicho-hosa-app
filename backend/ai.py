@@ -9,12 +9,15 @@ import os
 from datetime import date
 from pathlib import Path
 
-import anthropic
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field, create_model
 
 from .store import OTHER_MEETING
+
+# anthropic の読み込みは約2秒かかるため、AI を初めて使うときまで遅らせる（サーバーの起動を速くする）
+if TYPE_CHECKING:
+    import anthropic
 
 # 作業ごとに使うモデル。費用と品質のかね合いで分け、.env の環境変数で変えられる
 TASK_MODELS = {
@@ -37,7 +40,7 @@ def model_for(task: str) -> str:
     env, default = TASK_MODELS[task]
     return os.getenv(env) or default
 
-_client: anthropic.Anthropic | None = None
+_client: "anthropic.Anthropic | None" = None
 
 
 def is_demo_mode() -> bool:
@@ -50,9 +53,10 @@ def is_demo_mode() -> bool:
     return not (Path.home() / ".config" / "anthropic").exists()
 
 
-def client() -> anthropic.Anthropic:
+def client() -> "anthropic.Anthropic":
     global _client
     if _client is None:
+        import anthropic
         _client = anthropic.Anthropic()
     return _client
 
