@@ -364,6 +364,7 @@ DEFAULT_SETTINGS = {
     "gm_distribute_weeks": 3,  # 総会：招集通知・議案書の配布（規約では2週間前でも、郵便事情を見込んで早めに）
     "board_distribute_weeks": 2,  # 理事会・その他の会議：議案書の配布
     "custom_meetings": [],     # 理事会・総会のほかの会議名（最大5つ）
+    "standard_type": "single",  # 根拠にする標準管理規約の型（single 単棟型／complex 団地型／mixed 複合用途型）
 }
 
 
@@ -375,7 +376,8 @@ def get_settings() -> dict:
         if k not in saved:
             result[k] = default
         else:
-            result[k] = json.loads(saved[k]) if isinstance(default, list) else int(saved[k])
+            result[k] = (json.loads(saved[k]) if isinstance(default, list)
+                         else saved[k] if isinstance(default, str) else int(saved[k]))
     return result
 
 
@@ -383,7 +385,9 @@ def save_settings(values: dict) -> dict:
     with connect() as conn:
         for k, v in values.items():
             if k in DEFAULT_SETTINGS:
-                value = json.dumps(v, ensure_ascii=False) if isinstance(DEFAULT_SETTINGS[k], list) else str(int(v))
+                default = DEFAULT_SETTINGS[k]
+                value = (json.dumps(v, ensure_ascii=False) if isinstance(default, list)
+                         else str(v) if isinstance(default, str) else str(int(v)))
                 conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
                              "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, value))
     return get_settings()

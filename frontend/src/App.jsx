@@ -507,7 +507,7 @@ function References({ kinds }) {
         </div>
       ))}
       {kinds.includes("standard") && (
-        <p className="hint">国土交通省の「マンション標準管理規約」は、国土交通省のホームページから PDF を入手して登録してください。登録がないときは、AI が一般的な内容として答えます。</p>
+        <p className="hint">国土交通省の「マンション標準管理規約」（コメント付き）はアプリに入っているので、登録しなくても自動で使います。型（単棟型・団地型・複合用途型）は「対応事項」→「5. 組合の設定」で選べます。ここには、それ以外の参考資料を登録してください。</p>
       )}
       <ErrorText error={error} />
     </div>
@@ -541,6 +541,13 @@ function AskForm({ mode }) {
         <div className="card answer">
           <h2>回答</h2>
           <p className="hint">資料 {answer.sources} 件をもとに回答しました{answer.deep ? "（詳しく検討）" : ""}。</p>
+          {answer.minutes?.standard && (
+            <details className="used-minutes">
+              <summary>{answer.minutes.standard.title}（{answer.minutes.standard.version}）から {answer.minutes.standard.articles.length} か所を使いました</summary>
+              <ul>{answer.minutes.standard.articles.map((t, i) => <li key={i}>{t}</li>)}</ul>
+              <p className="hint">出典：国土交通省ホームページ。国が示すひな形で、この組合の規約そのものではありません。</p>
+            </details>
+          )}
           {answer.minutes && answer.minutes.total > 0 && (
             <details className="used-minutes">
               <summary>議事録 全 {answer.minutes.total} 件のうち、関係しそうな {answer.minutes.full.length} 件の本文
@@ -1096,6 +1103,13 @@ function SettingsCard({ settings, onSaved }) {
       {customs.length < MAX_CUSTOM_MEETINGS && (
         <button className="small secondary" onClick={() => setCustom([...customs, ""])}>＋ 会議を追加（あと {MAX_CUSTOM_MEETINGS - customs.length} つ）</button>
       )}
+      <label>標準管理規約の型（質問に答えるときの根拠）
+        <select value={form.standard_type} onChange={(e) => { setSaved(false); setForm({ ...form, standard_type: e.target.value }); }}>
+          {(form.standard_types ?? []).map((t) => <option key={t.type} value={t.type}>{t.name}</option>)}
+        </select>
+      </label>
+      <p className="hint">単棟型：1棟だけのマンション／団地型：複数の棟がある団地／複合用途型：店舗や事務所が入っているマンション。
+        {form.standard_types?.[0] && `アプリに入っている版：${form.standard_types[0].version}`}</p>
       <label>会計年度の始まり
         <select value={form.fiscal_start_month} onChange={set("fiscal_start_month")}>
           {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (

@@ -29,7 +29,7 @@ from pydantic import BaseModel
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-from . import ai, compress, importer, outputs, retrieval, store  # noqa: E402  .env を読んでから読み込む
+from . import ai, compress, importer, outputs, retrieval, standard_rules, store  # noqa: E402  .env を読んでから読み込む
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("ai-rijicho-hosa")
@@ -419,6 +419,14 @@ def _sources(mode: str, question: str) -> tuple[list[dict], dict]:
         docs += [{**d, "stable": True} for d in _text_doc("見積書の一覧（読み取った金額）", lines)]
 
     picked = retrieval.select_minutes(question)
+    standard_used: list[str] = []
+    if mode == "rules":
+        # アプリに組み込んだ標準管理規約（組合の設定で選んだ型）から、質問に関係する条とコメントを渡す
+        std_type = store.get_settings()["standard_type"]
+        text, standard_used = standard_rules.excerpt(std_type, picked["terms"])
+        name = standard_rules.info(std_type)
+        docs.append({"title": f'{name["title"]}（{name["version"]}・抜粋）', "data": text.encode("utf-8"),
+                     "media_type": "text/plain"})
     for m in picked["full"]:
         docs.append({"title": f'議事録：{m["meeting_name"]}／{m["title"]}（{m["meeting_date"] or "日付不明"}）',
                      "data": m["full_text"].encode("utf-8"), "media_type": "text/plain"})
@@ -428,6 +436,8 @@ def _sources(mode: str, question: str) -> tuple[list[dict], dict]:
     _check_size(docs)
     info = {"total": picked["total"], "full": [f'{m["meeting_date"] or "日付不明"} {m["title"]}' for m in picked["full"]],
             "decisions": len(picked["decisions"]), "terms": picked["terms"]}
+    if mode == "rules":
+        info["standard"] = {**standard_rules.info(store.get_settings()["standard_type"]), "articles": standard_used}
     return docs, info
 
 
@@ -660,7 +670,9 @@ def _reference_docs(kind: str) -> list[dict]:
 
 @app.get("/api/settings")
 def get_settings():
-    return store.get_settings()
+    st = store.get_settings()
+    # 画面に出す、選べる標準管理規約の型と版
+    return {**st, "standard_types": [standard_rules.info(t) for t in standard_rules.TYPES]}
 
 
 class Settings(BaseModel):
@@ -671,6 +683,7 @@ class Settings(BaseModel):
     gm_distribute_weeks: int
     board_distribute_weeks: int
     custom_meetings: list[str] = []
+    standard_type: str = standard_rules.DEFAULT_TYPE
 
 
 @app.put("/api/settings")
@@ -695,9 +708,12 @@ def save_settings(st: Settings):
         raise HTTPException(400, "会計年度の始まりの月は 1〜12 で指定してください")
     if not (26 >= st.gm_prepare_weeks > st.gm_approve_weeks > st.gm_audit_weeks > st.gm_distribute_weeks >= 1):
         raise HTTPException(400, "総会の段取りは「作る → 理事会で承認 → 監事の監査 → 配布」の順に、週の数が小さくなるようにしてください（1〜26週）")
+    if st.standard_type not in standard_rules.TYPES:
+        raise HTTPException(400, "標準管理規約の型は、単棟型・団地型・複合用途型から選んでください")
     if not 1 <= st.board_distribute_weeks <= 8:
         raise HTTPException(400, "理事会の議案書の配布は 1〜8 週間前で指定してください")
-    return store.save_settings(st.model_dump())
+    store.save_settings(st.model_dump())
+    return get_settings()
 
 
 def fiscal_year_of(d: date, start_month: int) -> int:
