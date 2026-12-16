@@ -27,7 +27,7 @@ def info(type_id: str) -> dict:
     return {"type": type_id, "name": d["name"], "title": d["title"], "version": d["version"], "page": d["page"]}
 
 
-def _score(chunk: dict, terms: list[str]) -> float:
+def score(chunk: dict, terms: list[str]) -> float:
     return sum(5 * chunk["label"].count(t) + min(chunk["text"].count(t), 10) for t in terms)
 
 
@@ -38,7 +38,7 @@ def excerpt(type_id: str, terms: list[str]) -> tuple[str, list[str]]:
     """
     d = load(type_id if type_id in TYPES else DEFAULT_TYPE)
     chunks = d["chunks"]
-    ranked = sorted((c for c in chunks if _score(c, terms) > 0), key=lambda c: -_score(c, terms))
+    ranked = sorted((c for c in chunks if score(c, terms) > 0), key=lambda c: -score(c, terms))
     picked: list[dict] = []
     chars = 0
     for c in ranked:

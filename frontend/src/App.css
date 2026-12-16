@@ -110,6 +110,8 @@ button.small { padding: 6px 12px; min-width: 40px; }
 .estimate-body { flex: 1; min-width: 0; }
 .group h3 .small { margin-left: 8px; font-size: 0.8rem; }
 .ref-group { margin-bottom: 10px; }
+.standard-type { background: #f4f7fb; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.standard-type .hint { margin: 6px 0 0; }
 .refs { padding-left: 1.2em; }
 .refs li { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 2px 0; }
 select { width: 100%; padding: 10px; font-size: 1rem; border: 1px solid #ccd3de; border-radius: 8px; background: white; }

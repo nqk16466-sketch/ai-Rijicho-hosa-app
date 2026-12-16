@@ -29,7 +29,7 @@ from pydantic import BaseModel
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-from . import ai, compress, importer, outputs, retrieval, standard_rules, store  # noqa: E402  .env を読んでから読み込む
+from . import ai, compress, importer, laws, outputs, retrieval, standard_rules, store  # noqa: E402  .env を読んでから読み込む
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("ai-rijicho-hosa")
@@ -420,6 +420,7 @@ def _sources(mode: str, question: str) -> tuple[list[dict], dict]:
 
     picked = retrieval.select_minutes(question)
     standard_used: list[str] = []
+    laws_used: list[dict] = []
     if mode == "rules":
         # アプリに組み込んだ標準管理規約（組合の設定で選んだ型）から、質問に関係する条とコメントを渡す
         std_type = store.get_settings()["standard_type"]
@@ -427,6 +428,12 @@ def _sources(mode: str, question: str) -> tuple[list[dict], dict]:
         name = standard_rules.info(std_type)
         docs.append({"title": f'{name["title"]}（{name["version"]}・抜粋）', "data": text.encode("utf-8"),
                      "media_type": "text/plain"})
+        # 組み込みの法律（区分所有法・マンション管理適正化法）から、関係する条を渡す
+        for law_id, text, used in laws.excerpt_all(picked["terms"]):
+            law = laws.info(law_id)
+            docs.append({"title": f'{law["title"]}（{law["version"]}・抜粋）', "data": text.encode("utf-8"),
+                         "media_type": "text/plain"})
+            laws_used.append({**law, "articles": used})
     for m in picked["full"]:
         docs.append({"title": f'議事録：{m["meeting_name"]}／{m["title"]}（{m["meeting_date"] or "日付不明"}）',
                      "data": m["full_text"].encode("utf-8"), "media_type": "text/plain"})
@@ -438,6 +445,7 @@ def _sources(mode: str, question: str) -> tuple[list[dict], dict]:
             "decisions": len(picked["decisions"]), "terms": picked["terms"]}
     if mode == "rules":
         info["standard"] = {**standard_rules.info(store.get_settings()["standard_type"]), "articles": standard_used}
+        info["laws"] = laws_used
     return docs, info
 
 

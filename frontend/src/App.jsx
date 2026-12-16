@@ -458,7 +458,19 @@ function MinutesSearch() {
 // 4・5 の根拠にする資料の登録
 function References({ kinds }) {
   const [refs, setRefs] = useState({});
+  const [settings, setSettings] = useSettings();
+  const [typeSaved, setTypeSaved] = useState(false);
   const { busy, error, run } = useAsync();
+  // 標準管理規約の型は選んだらすぐ保存する（ほかの設定はそのまま）
+  const changeType = (e) => {
+    const standard_type = e.target.value;
+    setTypeSaved(false);
+    run(async () => {
+      setSettings(await api.saveSettings({ ...settings, standard_type }));
+      setTypeSaved(true);
+    });
+  };
+  const standard = settings?.standard_types?.find((t) => t.type === settings.standard_type);
   const load = async () => setRefs(await api.listReferences());
   useEffect(() => {
     run(load);
@@ -484,7 +496,19 @@ function References({ kinds }) {
       {kinds.map((kind) => (
         <div key={kind} className="ref-group">
           <h4>{KIND_LABELS[kind]}</h4>
-          {(refs[kind] ?? []).length === 0 ? <p className="hint">まだ登録されていません。</p> : (
+          {kind === "standard" && settings && (
+            <div className="standard-type">
+              <label>下の欄からマンションのタイプを選択して下さい。
+                <select value={settings.standard_type} onChange={changeType} disabled={busy}>
+                  {(settings.standard_types ?? []).map((t) => <option key={t.type} value={t.type}>{t.name}</option>)}
+                </select>
+              </label>
+              <p className="hint">単棟型：1棟だけのマンション／団地型：複数の棟がある団地／複合用途型：店舗や事務所が入っているマンション。
+                {standard && `版：${standard.version}。`}{typeSaved && "型を保存しました。"}</p>
+              <p className="hint">国土交通省の標準管理規約（コメント付き）と、区分所有法・マンション管理適正化法（現行の条文）はアプリに入っているので、登録は不要です。その他の参考資料（国の指針や手引きなど）は、下から登録できます。</p>
+            </div>
+          )}
+          {(refs[kind] ?? []).length === 0 ? <p className="hint">{kind === "standard" ? "その他の参考資料は、まだ登録されていません。" : "まだ登録されていません。"}</p> : (
             <ul className="refs">
               {refs[kind].map((d) => (
                 <li key={d.id}>
@@ -506,9 +530,6 @@ function References({ kinds }) {
           </label>
         </div>
       ))}
-      {kinds.includes("standard") && (
-        <p className="hint">国土交通省の「マンション標準管理規約」（コメント付き）はアプリに入っているので、登録しなくても自動で使います。型（単棟型・団地型・複合用途型）は「対応事項」→「5. 組合の設定」で選べます。ここには、それ以外の参考資料を登録してください。</p>
-      )}
       <ErrorText error={error} />
     </div>
   );
@@ -548,6 +569,13 @@ function AskForm({ mode }) {
               <p className="hint">出典：国土交通省ホームページ。国が示すひな形で、この組合の規約そのものではありません。</p>
             </details>
           )}
+          {answer.minutes?.laws?.map((law) => (
+            <details key={law.id} className="used-minutes">
+              <summary>{law.title}（{law.version}）から {law.articles.length} 条を使いました</summary>
+              <ul>{law.articles.map((t, i) => <li key={i}>{t}</li>)}</ul>
+              <p className="hint">出典：e-Gov 法令検索（デジタル庁）</p>
+            </details>
+          ))}
           {answer.minutes && answer.minutes.total > 0 && (
             <details className="used-minutes">
               <summary>議事録 全 {answer.minutes.total} 件のうち、関係しそうな {answer.minutes.full.length} 件の本文
@@ -1103,13 +1131,6 @@ function SettingsCard({ settings, onSaved }) {
       {customs.length < MAX_CUSTOM_MEETINGS && (
         <button className="small secondary" onClick={() => setCustom([...customs, ""])}>＋ 会議を追加（あと {MAX_CUSTOM_MEETINGS - customs.length} つ）</button>
       )}
-      <label>標準管理規約の型（質問に答えるときの根拠）
-        <select value={form.standard_type} onChange={(e) => { setSaved(false); setForm({ ...form, standard_type: e.target.value }); }}>
-          {(form.standard_types ?? []).map((t) => <option key={t.type} value={t.type}>{t.name}</option>)}
-        </select>
-      </label>
-      <p className="hint">単棟型：1棟だけのマンション／団地型：複数の棟がある団地／複合用途型：店舗や事務所が入っているマンション。
-        {form.standard_types?.[0] && `アプリに入っている版：${form.standard_types[0].version}`}</p>
       <label>会計年度の始まり
         <select value={form.fiscal_start_month} onChange={set("fiscal_start_month")}>
           {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
