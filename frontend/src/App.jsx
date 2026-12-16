@@ -555,7 +555,7 @@ function AskForm({ mode }) {
             title="高性能な AI で、時間をかけて検討します（質問2回分として数えます）">詳しく検討</button>
           <button type="submit" disabled={busy || !question.trim()}>{busy ? "回答を作成中…" : "質問する"}</button>
         </div>
-        <p className="hint">難しい判断（規約の解釈・法的な問題など）は「詳しく検討」を使うと、高性能な AI が答えます（AI の利用料がふつうの質問の約2倍かかるため、質問2回分として数えます）。</p>
+        <p className="hint">「詳しく検討」を使うと難しい判断（規約の解釈・法的な問題など）として、高性能な AI が答えます（AI の利用料がふつうの質問の約2倍かかるため、質問2回分として数えます）。</p>
         <ErrorText error={error} />
       </form>
       {answer && (
