@@ -561,7 +561,7 @@ function AskForm({ mode }) {
       {answer && (
         <div className="card answer">
           <h2>回答</h2>
-          <p className="hint">資料 {answer.sources} 件をもとに回答しました{answer.deep ? "（詳しく検討）" : ""}。</p>
+          <p className="hint">以下の資料 {answer.sources} 件をもとに回答しました{answer.deep ? "（詳しく検討）" : ""}。</p>
           {answer.minutes?.standard && (
             <details className="used-minutes">
               <summary>{answer.minutes.standard.title}（{answer.minutes.standard.version}）から {answer.minutes.standard.articles.length} か所を使いました</summary>
