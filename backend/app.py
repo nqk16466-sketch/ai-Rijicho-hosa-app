@@ -149,7 +149,7 @@ button{{width:100%;margin-top:22px;padding:14px;font-size:17px;font-weight:bold;
 <input type="hidden" name="next" value="{html.escape(next_path)}">
 <label for="u">ID</label>
 <input id="u" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" required>
-<label for="p">合言葉</label>
+<label for="p">パスワード</label>
 <input id="p" name="password" type="password" autocomplete="current-password" required>
 <button type="submit">ログイン</button>
 </form>
@@ -166,7 +166,7 @@ async def require_password(request: Request, call_next):
     if path in OPEN_PATHS or (not password and os.getenv("PUBLIC_DEMO") != "1"):
         return await call_next(request)
     if not password:
-        return PlainTextResponse("合言葉（APP_PASSWORD）が設定されていないため、開けません。Render の Environment で設定してください。",
+        return PlainTextResponse("パスワード（APP_PASSWORD）が設定されていないため、開けません。Render の Environment で設定してください。",
                                  status_code=503)
 
     if path == LOGIN_PATH:
@@ -176,7 +176,7 @@ async def require_password(request: Request, call_next):
         next_path = _safe_next(str(form.get("next", "/")))
         if not (_same(str(form.get("username", "")), user) & _same(str(form.get("password", "")), password)):
             await asyncio.sleep(1)  # 総当たりで試されにくくする
-            return _login_page(next_path, "ID か合言葉が違います。")
+            return _login_page(next_path, "ID かパスワードが違います。")
         res = RedirectResponse(next_path, status_code=303)
         res.set_cookie(COOKIE_NAME, _make_cookie(user, password), max_age=COOKIE_DAYS * 86400, httponly=True,
                        secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https", samesite="lax")
@@ -187,7 +187,7 @@ async def require_password(request: Request, call_next):
         return await call_next(request)
     if path.startswith("/api/"):
         # 画面からの呼び出し。画面の側でログイン画面に移る
-        return PlainTextResponse("ID と合言葉を入れてください。", status_code=401)
+        return PlainTextResponse("ID とパスワードを入れてください。", status_code=401)
     # 画面を開こうとしたとき：ログイン画面を出す（ブラウザの ID・合言葉の窓は出さない）
     nxt = path + (f"?{request.url.query}" if request.url.query else "")
     return _login_page(_safe_next(nxt))
